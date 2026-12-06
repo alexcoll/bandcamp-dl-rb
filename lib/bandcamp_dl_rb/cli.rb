@@ -45,14 +45,6 @@ module BandcampDlRb
       new.send(:build_parser, options)
     end
 
-    def self.build_parser(options = default_options)
-      option_parser(options)
-    end
-
-    class << self
-      alias parser option_parser
-    end
-
     def initialize(out: $stdout, err: $stderr)
       @out = out
       @err = err

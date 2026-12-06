@@ -6,220 +6,121 @@ module BandcampDlRb
   # Generates shell completion scripts from the CLI's OptionParser so they can
   # never drift from the options the program actually defines.
   class CompletionsGenerator
-    def initialize(parser = CLI.option_parser)
-      @parser = parser
-      @switches = parser.top.list.grep(OptionParser::Switch)
+    FILES = {
+      bash: 'bandcamp_dl_rb.bash',
+      zsh: '_bandcamp_dl_rb',
+      fish: 'bandcamp_dl_rb.fish'
+    }.freeze
+
+    def self.generate(output_dir:)
+      new.write(output_dir)
     end
 
-    class << self
-      def generate(output_dir: nil, dir: nil, path: nil, parser: CLI.option_parser, **kwargs)
-        target = output_dir || dir || path || kwargs[:output] || kwargs[:directory]
-        raise ArgumentError, 'output_dir is required' unless target
-
-        new(parser).write(target)
-      end
-
-      alias generate! generate
-      alias run generate
-      alias call generate
+    def initialize(parser = CLI.option_parser)
+      @switches = parser.top.list.grep(OptionParser::Switch)
     end
 
     def write(output_dir)
       FileUtils.mkdir_p(output_dir)
-      File.write(File.join(output_dir, 'bandcamp_dl_rb.bash'), bash)
-      File.write(File.join(output_dir, '_bandcamp_dl_rb'), zsh)
-      File.write(File.join(output_dir, 'bandcamp_dl_rb.fish'), fish)
+      FILES.each { |shell, name| File.write(File.join(output_dir, name), public_send(shell)) }
       output_dir
     end
 
-    def generate(output_dir)
-      write(output_dir)
-    end
-
-    # rubocop:disable Metrics/AbcSize
     def bash
-      longs = @switches.flat_map(&:long)
-      arg_switches = @switches.select(&:arg)
-      arg_tokens = arg_switches.flat_map { |switch| switch.long + switch.short }
-
-      lines = []
-      lines << '_bandcamp_dl_rb() {'
-      lines << '  local cur prev words cword'
-      lines << '  cur="${COMP_WORDS[COMP_CWORD]}"'
-      lines << ''
-      lines << "  local opts=\"#{longs.join(' ')}\""
-
-      enum = enumerated_switches
-      enum.each do |switch, values|
-        var = variable_name(switch)
-        lines << "  local #{var}=\"#{values.join(' ')}\""
-      end
-
-      lines << ''
-      lines << '  case "$prev" in'
-      enum.each_key do |switch|
-        token = case_token(switch)
-        var = variable_name(switch)
-        lines << "    #{token}) COMPREPLY=( $(compgen -W \"$#{var}\" -- \"$cur\") ); return ;;"
-      end
-      lines << "    #{arg_tokens.join('|')}) return ;;" unless arg_tokens.empty?
-      lines << '  esac'
-      lines << ''
-      lines << '  COMPREPLY=( $(compgen -W "$opts" -- "$cur") )'
-      lines << '}'
-      lines << ''
-      lines << 'complete -o default -F _bandcamp_dl_rb bandcamp_dl_rb'
+      lines = ['_bandcamp_dl_rb() {', '  local cur prev', '  cur="${COMP_WORDS[COMP_CWORD]}"',
+               '  prev="${COMP_WORDS[COMP_CWORD-1]}"', '', "  local opts=\"#{@switches.flat_map(&:long).join(' ')}\""]
+      enumerated_switches.each { |switch, values| lines << "  local #{variable_name(switch)}=\"#{values.join(' ')}\"" }
+      lines.push('', '  case "$prev" in', *bash_cases, '  esac', '', '  COMPREPLY=( $(compgen -W "$opts" -- "$cur") )',
+                 '}', '', 'complete -o default -F _bandcamp_dl_rb bandcamp_dl_rb')
       "#{lines.join("\n")}\n"
     end
-    # rubocop:enable Metrics/AbcSize
 
-    # rubocop:disable Metrics/AbcSize
     def zsh
-      lines = []
-      lines << '#compdef bandcamp_dl_rb'
-      lines << ''
-      lines << '_bandcamp_dl_rb() {'
-
-      enum = enumerated_switches
-      enum.each do |switch, values|
-        var = variable_name(switch)
-        lines << "  local -a #{var}"
-        lines << "  #{var}=(#{values.join(' ')})"
+      lines = ['#compdef bandcamp_dl_rb', '', '_bandcamp_dl_rb() {']
+      enumerated_switches.each do |switch, values|
+        lines.push("  local -a #{variable_name(switch)}", "  #{variable_name(switch)}=(#{values.join(' ')})")
       end
-      lines << '' unless enum.empty?
+      lines << '' unless enumerated_switches.empty?
 
-      lines << '  _arguments \\'
-      specs = @switches.map { |switch| zsh_spec(switch) }
-      lines << specs.map { |spec| "    #{spec}" }.join(" \\\n")
-      lines << "    '*:bandcamp username:_users' && return 0"
-      lines << ''
-      lines << '  _files'
-      lines << '}'
-      lines << ''
-      lines << '_bandcamp_dl_rb "$@"'
+      # The username positional goes last; every spec before it ends in a
+      # line continuation.
+      specs = @switches.map { |switch| zsh_spec(switch) } << "'*:bandcamp username:_users'"
+      lines.push('  _arguments \\', specs.map { |spec| "    #{spec}" }.join(" \\\n"), '}', '', '_bandcamp_dl_rb "$@"')
       "#{lines.join("\n")}\n"
     end
-    # rubocop:enable Metrics/AbcSize
 
     def fish
-      lines = @switches.map { |switch| fish_line(switch) }
-      "#{lines.join("\n")}\n"
+      "#{@switches.map { |switch| fish_line(switch) }.join("\n")}\n"
     end
 
     private
 
+    def bash_cases
+      enum = enumerated_switches.keys.map do |switch|
+        words = "$#{variable_name(switch)}"
+        "    #{tokens(switch).join('|')}) COMPREPLY=( $(compgen -W \"#{words}\" -- \"$cur\") ); return ;;"
+      end
+      # Any other option that takes a free-form argument: offer nothing.
+      free_form = (@switches.select(&:arg) - enumerated_switches.keys).flat_map { |switch| tokens(switch) }
+      free_form.empty? ? enum : enum << "    #{free_form.join('|')}) return ;;"
+    end
+
+    # { switch => [values] } for options restricted to a fixed set of values.
     def enumerated_switches
-      @switches.each_with_object({}) do |switch, result|
-        values = acceptable_values(switch)
-        result[switch] = values if values
+      @enumerated_switches ||= @switches.each_with_object({}) do |switch, result|
+        values = switch.pattern.keys.map(&:to_s) if switch.pattern.is_a?(Hash)
+        result[switch] = values if values && !values.empty?
       end
     end
 
-    def acceptable_values(switch)
-      pattern = switch.pattern
-      return nil unless pattern.is_a?(Hash)
-
-      keys = pattern.keys
-      return nil if keys.empty?
-      return nil if keys.any? { |key| ![String, Symbol].include?(key.class) }
-
-      values = keys.map(&:to_s)
-      return nil if values.intersect?(%w[- + yes no true false nil])
-
-      values
+    def tokens(switch)
+      switch.long + switch.short
     end
 
     def variable_name(switch)
-      long = switch.long.first.to_s.sub(/\A--/, '')
-      name = long.tr('-', '_')
-      "#{name}_values"
-    end
-
-    def case_token(switch)
-      tokens = switch.long + switch.short
-      tokens.join('|')
-    end
-
-    # rubocop:disable Metrics/AbcSize
-    def zsh_spec(switch)
-      names = if switch.short.any? && switch.long.any?
-                "{#{switch.short.join(',')},#{switch.long.join(',')}}"
-              elsif switch.short.any?
-                "{#{switch.short.join(',')}}"
-              else
-                switch.long.join(',')
-              end
-
-      desc = switch.desc.join(' ')
-      desc = desc.gsub("'", "\\\\'")
-
-      if switch.arg.nil?
-        "'#{names}[#{desc}]'"
-      else
-        suffix = zsh_argument_suffix(switch)
-        "'#{names}[#{desc}]#{suffix}'"
-      end
-    end
-    # rubocop:enable Metrics/AbcSize
-
-    def zsh_argument_suffix(switch)
-      values = acceptable_values(switch)
-      if values
-        var = variable_name(switch)
-        ":#{switch.arg.strip}:(${(j: :)#{var}})"
-      elsif path_switch?(switch)
-        if switch.arg.to_s.upcase.include?('DIR')
-          ':directory:_files -/'
-        else
-          ':file:_files'
-        end
-      else
-        ":#{switch.arg.strip}"
-      end
+      "#{switch.long.first.delete_prefix('--').tr('-', '_')}_values"
     end
 
     def path_switch?(switch)
-      arg = switch.arg.to_s.upcase
-      arg.include?('PATH') || arg.include?('DIR') || arg.include?('FILE')
+      switch.arg.to_s.match?(/PATH|DIR|FILE/i)
     end
 
-    # rubocop:disable Metrics/AbcSize
-    def fish_line(switch)
-      parts = ['complete', '-c', 'bandcamp_dl_rb']
-      parts << '-s' << switch.short.first.sub(/\A-/, '') if switch.short.any?
-      parts << '-l' << switch.long.first.sub(/\A--/, '')
-      desc = switch.desc.join(' ').gsub("'", "\\'")
-      parts << "-d '#{desc}'"
+    def zsh_spec(switch)
+      names = tokens(switch).sort_by { |token| token.start_with?('--') ? 1 : 0 }
+      names = names.one? ? names.first : "{#{names.join(',')}}"
+      description = switch.desc.join(' ').gsub('[', '\\[').gsub(']', '\\]').gsub("'") { "'\\''" }
+      "'#{names}[#{description}]#{zsh_argument(switch)}'"
+    end
 
-      values = acceptable_values(switch)
-      if switch.arg.nil?
-        # no argument
-      elsif values
-        parts << '-x' << "-a '#{values.join(' ')}'"
+    def zsh_argument(switch)
+      return '' unless switch.arg
+
+      label = switch.arg.strip
+      if enumerated_switches.key?(switch)
+        ":#{label}:(${(j: :)#{variable_name(switch)}})"
       elsif path_switch?(switch)
-        parts << '-r' << '-F'
+        ':file:_files'
       else
-        parts << '-r'
+        ":#{label}"
       end
-
-      parts.join(' ')
     end
-    # rubocop:enable Metrics/AbcSize
-  end
 
-  # Backwards/alternative names that callers or tests might use.
-  CompletionGenerator = CompletionsGenerator
-  ShellCompletionsGenerator = CompletionsGenerator
+    def fish_line(switch)
+      parts = %w[complete -c bandcamp_dl_rb]
+      parts.push('-s', switch.short.first.delete_prefix('-')) if switch.short.any?
+      parts.push('-l', switch.long.first.delete_prefix('--'))
+      parts << "-d '#{switch.desc.join(' ').gsub("'") { "\\'" }}'"
+      (parts + fish_argument(switch)).join(' ')
+    end
 
-  module Completions
-    Generator = CompletionsGenerator
-  end
-
-  module Completion
-    Generator = CompletionsGenerator
+    def fish_argument(switch)
+      if enumerated_switches.key?(switch)
+        ['-x', "-a '#{enumerated_switches[switch].join(' ')}'"]
+      elsif path_switch?(switch)
+        %w[-r -F]
+      else
+        switch.arg ? ['-r'] : []
+      end
+    end
   end
 end
-
-# Also expose under CLI for discoverability.
-BandcampDlRb::CLI::CompletionsGenerator = BandcampDlRb::CompletionsGenerator
-BandcampDlRb::CLI::CompletionGenerator = BandcampDlRb::CompletionsGenerator
