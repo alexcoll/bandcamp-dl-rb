@@ -4,14 +4,14 @@ source 'https://rubygems.org'
 
 ruby '>= 3.4'
 
-gem 'rubyzip', '>= 2.3'
-gem 'sqlite3', '>= 1.6'
+gem 'rubyzip', '>= 3.0'
+gem 'sqlite3', '>= 2.0'
 
 group :development, :test do
-  gem 'rake', '>= 13.0'
+  gem 'rake', '>= 13.4'
   gem 'rspec', '~> 3.13'
-  gem 'rubocop', '>= 1.30', require: false
-  gem 'rubocop-rspec', '>= 3.0', require: false
-  gem 'simplecov', '>= 0.22', require: false
-  gem 'webmock', '~> 3.30', require: false
+  gem 'rubocop', '>= 1.93', require: false
+  gem 'rubocop-rspec', '>= 3.11', require: false
+  gem 'simplecov', '>= 1.3', require: false
+  gem 'webmock', '~> 4.4', require: false
 end

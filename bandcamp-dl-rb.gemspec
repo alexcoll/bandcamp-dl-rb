@@ -22,7 +22,7 @@ Gem::Specification.new do |spec|
   spec.executables = ['bandcamp_dl_rb']
   spec.require_paths = ['lib']
 
-  spec.add_dependency 'rubyzip', '>= 2.3'
-  spec.add_dependency 'sqlite3', '>= 1.6'
+  spec.add_dependency 'rubyzip', '>= 3.0'
+  spec.add_dependency 'sqlite3', '>= 2.0'
   spec.metadata['rubygems_mfa_required'] = 'true'
 end
