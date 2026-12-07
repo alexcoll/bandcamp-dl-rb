@@ -331,6 +331,34 @@ module BandcampDlRb
     singleton_class.alias_method(:default_cache_dir, :default_temp_base)
     singleton_class.alias_method(:default_cache_base, :default_temp_base)
 
+    # Matches directories created by Dir.mktmpdir('bc', ...):
+    # "bc" + YYYYMMDD + "-" + pid + "-" + random suffix.
+    PARTIAL_DIR_PATTERN = /\Abc\d{8}-\d+-[a-z0-9]+\z/
+    PARTIAL_DIR_MAX_AGE = 24 * 60 * 60
+
+    # Removes stale partial-download directories left by interrupted runs.
+    # Only directories this tool creates (see PARTIAL_DIR_PATTERN) inside
+    # +base+ (default: the cache dir) are touched, and only when older than
+    # +max_age+ seconds so a concurrently running instance is left alone.
+    def self.cleanup_old_partial_downloads(base = nil, max_age: PARTIAL_DIR_MAX_AGE)
+      base = default_temp_base if base.to_s.empty?
+      return true unless File.directory?(base)
+
+      cutoff = Time.now - max_age
+      Dir.children(base).each do |name|
+        path = File.join(base, name)
+        FileUtils.rm_rf(path) if stale_partial_dir?(name, path, cutoff)
+      end
+      true
+    end
+
+    def self.stale_partial_dir?(name, path, cutoff)
+      PARTIAL_DIR_PATTERN.match?(name) &&
+        File.directory?(path) && !File.symlink?(path) &&
+        File.mtime(path) <= cutoff
+    end
+    private_class_method :stale_partial_dir?
+
     def self.download_to_temp(client, download, tmp_dir, label: nil)
       FileUtils.mkdir_p(tmp_dir)
       ext = BandcampDlRb::FORMAT_MAP[download[:format]] || '.zip'
