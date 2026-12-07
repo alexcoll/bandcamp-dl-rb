@@ -12,6 +12,9 @@ RSpec.describe BandcampDlRb::CLI do
 
   include_context 'with a temporary directory'
 
+  # Keep the startup cleanup away from the real cache directory.
+  before { allow(BandcampDlRb::Downloader).to receive(:cleanup_old_partial_downloads) }
+
   # --help and --version exit rather than returning. Swallow the SystemExit so
   # the status and whatever was printed can be asserted on separately, one
   # expectation at a time.
@@ -239,6 +242,22 @@ RSpec.describe BandcampDlRb::CLI do
 
     context 'with no arguments' do
       it { is_expected.to eq(1) }
+
+      it 'does not clean up partial downloads when options are invalid' do
+        exit_code
+        expect(BandcampDlRb::Downloader).not_to have_received(:cleanup_old_partial_downloads)
+      end
+    end
+
+    context 'with valid options' do
+      let(:args) { ['myuser', '--library', dest, '--temp-dir', '/some/tmp'] }
+
+      before { allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil) }
+
+      it 'cleans up stale partial downloads in the configured temp dir' do
+        exit_code
+        expect(BandcampDlRb::Downloader).to have_received(:cleanup_old_partial_downloads).with('/some/tmp')
+      end
     end
 
     context 'with a username but no library' do
