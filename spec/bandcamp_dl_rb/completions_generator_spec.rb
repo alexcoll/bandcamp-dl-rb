@@ -78,10 +78,13 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
       expect(script).to include(':FORMAT:(${(j: :)format_values})')
     end
 
-    it 'escapes brackets and quotes in descriptions' do
-      parser = OptionParser.new { |opts| opts.on('--odd [X]', "it's [odd]") }
-      zsh = described_class.new(parser).zsh
-      expect(zsh).to include("--odd[it'\\''s \\[odd\\]]")
+    context 'with brackets and quotes in a description' do
+      let(:parser) { OptionParser.new { |opts| opts.on('--odd [X]', "it's [odd]") } }
+      let(:script) { described_class.new(parser).zsh }
+
+      it 'escapes them' do
+        expect(script).to include("--odd[it'\\''s \\[odd\\]]")
+      end
     end
   end
 
@@ -98,9 +101,13 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
       expect(script).to match(/-l browser .* -x -a 'firefox safari auto'/)
     end
 
-    it 'escapes single quotes in descriptions' do
-      parser = OptionParser.new { |opts| opts.on('--odd', "it's odd") }
-      expect(described_class.new(parser).fish).to include("-d 'it\\'s odd'")
+    context 'with a single quote in a description' do
+      let(:parser) { OptionParser.new { |opts| opts.on('--odd', "it's odd") } }
+      let(:script) { described_class.new(parser).fish }
+
+      it 'escapes it' do
+        expect(script).to include("-d 'it\\'s odd'")
+      end
     end
   end
 end

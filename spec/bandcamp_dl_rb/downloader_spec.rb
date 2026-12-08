@@ -457,12 +457,16 @@ RSpec.describe BandcampDlRb::Downloader do
           expect(handle).to have_received(:finish)
         end
 
-        it 'clears the bar even when the download fails' do
-          stub_request(:get, download_url).to_return(status: 500)
-          allow(described_class).to receive(:sleep)
+        context 'when the download fails' do
+          before do
+            stub_request(:get, download_url).to_return(status: 500)
+            allow(described_class).to receive(:sleep)
+          end
 
-          outcome
-          expect(handle).to have_received(:finish)
+          it 'still clears the bar' do
+            outcome
+            expect(handle).to have_received(:finish)
+          end
         end
 
         it 'reports the bytes of the served archive' do
@@ -1331,12 +1335,16 @@ RSpec.describe BandcampDlRb::Downloader do
           expect(reported.sum).to eq(body.bytesize)
         end
 
-        it 'rewinds the bar at the start of every attempt' do
-          allow(described_class).to receive(:stream_download).and_return(false)
-          allow(described_class).to receive(:sleep)
+        context 'when every attempt fails' do
+          before do
+            allow(described_class).to receive(:stream_download).and_return(false)
+            allow(described_class).to receive(:sleep)
+          end
 
-          download
-          expect(handle).to have_received(:reset).exactly(3).times
+          it 'rewinds the bar at the start of every attempt' do
+            download
+            expect(handle).to have_received(:reset).exactly(3).times
+          end
         end
 
         it 'works without any progress handle at all' do

@@ -984,11 +984,16 @@ RSpec.describe BandcampDlRb::CLI do
         expect(size).to eq(10_485_760)
       end
 
-      it 'does not probe the file' do
-        allow(BandcampDlRb::Downloader).to receive(:size_bytes).and_return(10_485_760)
-        allow(BandcampDlRb::Downloader).to receive(:download_size)
-        size
-        expect(BandcampDlRb::Downloader).not_to have_received(:download_size)
+      context 'when size_bytes is known' do
+        before do
+          allow(BandcampDlRb::Downloader).to receive(:size_bytes).and_return(10_485_760)
+          allow(BandcampDlRb::Downloader).to receive(:download_size)
+        end
+
+        it 'does not probe the file' do
+          size
+          expect(BandcampDlRb::Downloader).not_to have_received(:download_size)
+        end
       end
     end
 
