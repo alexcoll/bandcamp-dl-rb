@@ -12,6 +12,9 @@ RSpec.describe BandcampDlRb::CLI do
 
   include_context 'with a temporary directory'
 
+  # Keep the startup cleanup away from the real cache directory.
+  before { allow(BandcampDlRb::Downloader).to receive(:cleanup_old_partial_downloads) }
+
   # --help and --version exit rather than returning. Swallow the SystemExit so
   # the status and whatever was printed can be asserted on separately, one
   # expectation at a time.
@@ -239,6 +242,33 @@ RSpec.describe BandcampDlRb::CLI do
 
     context 'with no arguments' do
       it { is_expected.to eq(1) }
+
+      it 'does not clean up partial downloads when options are invalid' do
+        exit_code
+        expect(BandcampDlRb::Downloader).not_to have_received(:cleanup_old_partial_downloads)
+      end
+    end
+
+    context 'with valid options' do
+      let(:args) { ['myuser', '--library', dest, '--temp-dir', '/some/tmp'] }
+
+      before { allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil) }
+
+      it 'cleans up stale partial downloads in the configured temp dir' do
+        exit_code
+        expect(BandcampDlRb::Downloader).to have_received(:cleanup_old_partial_downloads).with('/some/tmp')
+      end
+    end
+
+    context 'with valid options and no --temp-dir' do
+      let(:args) { ['myuser', '--library', dest] }
+
+      before { allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil) }
+
+      it 'cleans up stale partial downloads in the default cache dir' do
+        exit_code
+        expect(BandcampDlRb::Downloader).to have_received(:cleanup_old_partial_downloads).with(nil)
+      end
     end
 
     context 'with a username but no library' do
@@ -965,11 +995,16 @@ RSpec.describe BandcampDlRb::CLI do
         expect(size).to eq(10_485_760)
       end
 
-      it 'does not probe the file' do
-        allow(BandcampDlRb::Downloader).to receive(:size_bytes).and_return(10_485_760)
-        allow(BandcampDlRb::Downloader).to receive(:download_size)
-        size
-        expect(BandcampDlRb::Downloader).not_to have_received(:download_size)
+      context 'when size_bytes is known' do
+        before do
+          allow(BandcampDlRb::Downloader).to receive(:size_bytes).and_return(10_485_760)
+          allow(BandcampDlRb::Downloader).to receive(:download_size)
+        end
+
+        it 'does not probe the file' do
+          size
+          expect(BandcampDlRb::Downloader).not_to have_received(:download_size)
+        end
       end
     end
 

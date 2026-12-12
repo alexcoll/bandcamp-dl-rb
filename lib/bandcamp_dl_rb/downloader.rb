@@ -331,6 +331,43 @@ module BandcampDlRb
     singleton_class.alias_method(:default_cache_dir, :default_temp_base)
     singleton_class.alias_method(:default_cache_base, :default_temp_base)
 
+    # Matches directories created by Dir.mktmpdir('bc', ...):
+    # "bc" + YYYYMMDD + "-" + pid + "-" + random suffix.
+    PARTIAL_DIR_PATTERN = /\Abc\d{8}-\d+-[a-z0-9]+\z/
+    PARTIAL_DIR_MAX_AGE = 24 * 60 * 60
+
+    # Removes stale partial-download directories left by interrupted runs.
+    # Only directories this tool creates (see PARTIAL_DIR_PATTERN) inside
+    # +base+ (default: the cache dir) are touched, and only when older than
+    # +max_age+ seconds so a concurrently running instance is left alone.
+    # Cleanup is best effort: filesystem errors are logged, never raised, so
+    # they cannot stop a run. Returns false if the base could not be read.
+    def self.cleanup_old_partial_downloads(base = nil, max_age: PARTIAL_DIR_MAX_AGE)
+      base = default_temp_base if base.to_s.empty?
+      return true unless File.directory?(base)
+
+      cutoff = Time.now - max_age
+      Dir.children(base).each do |name|
+        path = File.join(base, name)
+        FileUtils.rm_rf(path) if stale_partial_dir?(name, path, cutoff)
+      end
+      true
+    rescue SystemCallError => e
+      BandcampDlRb.log "Could not clean up partial downloads in #{base}: #{e.message}"
+      false
+    end
+
+    def self.stale_partial_dir?(name, path, cutoff)
+      PARTIAL_DIR_PATTERN.match?(name) &&
+        File.directory?(path) && !File.symlink?(path) &&
+        File.mtime(path) <= cutoff
+    rescue SystemCallError
+      # The entry vanished or became unreadable mid-scan (e.g. a concurrent
+      # run finished with it); skip it.
+      false
+    end
+    private_class_method :stale_partial_dir?
+
     def self.download_to_temp(client, download, tmp_dir, label: nil)
       FileUtils.mkdir_p(tmp_dir)
       ext = BandcampDlRb::FORMAT_MAP[download[:format]] || '.zip'
