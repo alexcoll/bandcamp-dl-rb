@@ -260,6 +260,17 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
+    context 'with valid options and no --temp-dir' do
+      let(:args) { ['myuser', '--library', dest] }
+
+      before { allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil) }
+
+      it 'cleans up stale partial downloads in the default cache dir' do
+        exit_code
+        expect(BandcampDlRb::Downloader).to have_received(:cleanup_old_partial_downloads).with(nil)
+      end
+    end
+
     context 'with a username but no library' do
       let(:args) { ['myuser'] }
 
