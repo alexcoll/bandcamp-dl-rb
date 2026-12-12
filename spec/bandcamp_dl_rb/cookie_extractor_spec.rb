@@ -424,6 +424,12 @@ RSpec.describe BandcampDlRb::CookieExtractor do
     let(:browser) { 'auto' }
     let(:cookie_file) { nil }
 
+    # Never fall through to the real browsers on the machine running the suite.
+    before do
+      allow(BandcampDlRb::CookieExtractor::Firefox).to receive(:find).and_return(nil)
+      allow(BandcampDlRb::CookieExtractor::Safari).to receive(:find).and_return(nil)
+    end
+
     context 'with a raw cookie value' do
       let(:cookie_file) { 'my-raw-cookie' }
 
