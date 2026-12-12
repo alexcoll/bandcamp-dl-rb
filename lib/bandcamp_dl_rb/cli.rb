@@ -141,32 +141,34 @@ module BandcampDlRb
 
     def authenticate(options)
       identity = CookieExtractor.get_identity_cookie(options[:browser], options[:cookie_file])
-      if identity
-        BandcampDlRb.log 'Authenticated with Bandcamp.'
-      else
+      unless identity
         print_cookie_error
+        return
       end
+
+      BandcampDlRb.log 'Authenticated with Bandcamp.'
       identity
     end
 
     def acquire_items(client, options)
-      items = if options[:urls].any?
-                resolve_url_items(client, options)
-              elsif options[:items]
-                filter_collection_items(client, options)
-              elsif options[:filter]
-                filter_collection_by_regex(client, options)
-              else
-                fetch_collection(client, options)
-              end
-
-      if items.nil? || items.empty?
+      items = fetch_items(client, options)
+      unless items&.any?
         BandcampDlRb.log "\nNo downloadable items found."
-        return nil
+        return
       end
 
       BandcampDlRb.log "\nFound #{items.length} downloadable item(s)."
       items
+    end
+
+    # Pick the item source by precedence: explicit URLs, then item IDs, then a
+    # regex filter, falling back to the whole collection.
+    def fetch_items(client, options)
+      return resolve_url_items(client, options) if options[:urls].any?
+      return filter_collection_items(client, options) if options[:items]
+      return filter_collection_by_regex(client, options) if options[:filter]
+
+      fetch_collection(client, options)
     end
 
     def fetch_collection(client, options)
@@ -202,12 +204,8 @@ module BandcampDlRb
     end
 
     def filter_collection_by_regex(client, options)
-      begin
-        regex = Regexp.new(options[:filter], Regexp::IGNORECASE)
-      rescue RegexpError => e
-        BandcampDlRb.log "Invalid --filter regex: #{e.message}"
-        return nil
-      end
+      regex = compile_filter(options[:filter])
+      return unless regex
 
       all_items = get_all_collection(client, options)
       return nil if all_items.empty?
@@ -220,6 +218,13 @@ module BandcampDlRb
 
       BandcampDlRb.log "Matched #{items.length} item(s) from collection."
       items
+    end
+
+    def compile_filter(pattern)
+      Regexp.new(pattern, Regexp::IGNORECASE)
+    rescue RegexpError => e
+      BandcampDlRb.log "Invalid --filter regex: #{e.message}"
+      nil
     end
 
     def get_all_collection(client, options)
@@ -237,31 +242,31 @@ module BandcampDlRb
     end
 
     def resolve_url_items(client, options)
-      items = {}
-      options[:urls].each do |url|
-        BandcampDlRb.log "Fetching #{url}..."
-        html = client.get_html(url)
-        unless html
-          BandcampDlRb.log "  Failed to fetch page: #{url}"
-          next
-        end
+      options[:urls].filter_map { |url| resolve_url(client, url, options) }
+                    .to_h { |item| [item_key(item), item] }
+    end
 
-        tralbum = client.parse_tralbum(html)
-        unless tralbum
-          BandcampDlRb.log "  Could not parse album data from: #{url}"
-          next
-        end
+    def resolve_url(client, url, options)
+      BandcampDlRb.log "Fetching #{url}..."
+      tralbum = fetch_tralbum(client, url)
+      return unless tralbum
 
-        BandcampDlRb.log "  #{tralbum['band_name']} - #{tralbum['item_title']}"
+      BandcampDlRb.log "  #{tralbum['band_name']} - #{tralbum['item_title']}"
+      item = resolve_item_from_tralbum(client, tralbum, options)
+      BandcampDlRb.log '  Not found in collection or no download available' unless item
+      item
+    end
 
-        item = resolve_item_from_tralbum(client, tralbum, options)
-        if item
-          items[item_key(item)] = item
-        else
-          BandcampDlRb.log '  Not found in collection or no download available'
-        end
+    def fetch_tralbum(client, url)
+      html = client.get_html(url)
+      unless html
+        BandcampDlRb.log "  Failed to fetch page: #{url}"
+        return
       end
-      items
+
+      tralbum = client.parse_tralbum(html)
+      BandcampDlRb.log "  Could not parse album data from: #{url}" unless tralbum
+      tralbum
     end
 
     def resolve_item_from_tralbum(client, tralbum, options)
