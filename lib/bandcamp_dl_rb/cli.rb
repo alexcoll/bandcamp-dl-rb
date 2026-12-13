@@ -152,7 +152,7 @@ module BandcampDlRb
 
     def acquire_items(client, options)
       items = fetch_items(client, options)
-      unless items&.any?
+      if items.nil? || items.empty?
         BandcampDlRb.log "\nNo downloadable items found."
         return
       end

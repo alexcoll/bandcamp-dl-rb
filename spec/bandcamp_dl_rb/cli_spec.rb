@@ -814,6 +814,112 @@ RSpec.describe BandcampDlRb::CLI do
     end
   end
 
+  # The mode flags are not mutually exclusive on the command line, so these pin
+  # down which source wins when several are given at once.
+  describe '#fetch_items' do
+    subject(:keys) { cli.send(:fetch_items, client, base_options.merge(mode_options)).keys }
+
+    let(:client) { BandcampDlRb::Client.new('ident') }
+    let(:profile_url) { 'https://bandcamp.com/testuser' }
+    let(:album_url) { 'https://radiohead.bandcamp.com/album/in-rainbows' }
+    let(:base_options) { { username: 'testuser', include_hidden: false, urls: [], items: nil, filter: nil } }
+    let(:collection) do
+      [
+        sale_item(id: 100, artist: 'Radiohead', title: 'Kid A'),
+        sale_item(id: 200, artist: 'Radiohead', title: 'Amnesiac'),
+        sale_item(id: 300, artist: 'Aphex Twin', title: 'Windowlicker', type: 't'),
+        sale_item(id: 403_398_974, artist: 'Radiohead', title: 'In Rainbows', type: 'p',
+                  'tralbum_id' => 2_162_872_411, 'tralbum_type' => 'a')
+      ]
+    end
+
+    before do
+      stub_request(:get, profile_url).to_return(body: pagedata_page(collection_blob(collection)))
+      stub_request(:get, album_url)
+        .to_return(body: tralbum_page(artist: 'Radiohead', title: 'In Rainbows', id: 2_162_872_411))
+    end
+
+    context 'with --url, --items and --filter together' do
+      let(:mode_options) { { urls: [album_url], items: 'a100', filter: 'aphex' } }
+
+      it 'resolves the urls and ignores the rest' do
+        expect(keys).to eq(['p403398974'])
+      end
+    end
+
+    context 'with --items and --filter together' do
+      let(:mode_options) { { items: 'a100', filter: 'aphex' } }
+
+      it 'selects by id and ignores the filter' do
+        expect(keys).to eq(['a100'])
+      end
+    end
+
+    context 'with only --filter' do
+      let(:mode_options) { { filter: 'aphex' } }
+
+      it 'selects by pattern' do
+        expect(keys).to eq(['t300'])
+      end
+    end
+
+    context 'with no mode flags' do
+      let(:mode_options) { {} }
+
+      it 'returns the whole collection' do
+        expect(keys).to contain_exactly('a100', 'a200', 't300', 'p403398974')
+      end
+    end
+  end
+
+  describe '#acquire_items' do
+    subject(:items) { cli.send(:acquire_items, client, options) }
+
+    let(:client) { BandcampDlRb::Client.new('ident') }
+    let(:profile_url) { 'https://bandcamp.com/testuser' }
+    let(:options) { { username: 'testuser', include_hidden: false, urls: [], items: nil, filter: nil } }
+    let(:collection) { [sale_item(id: 100, artist: 'Radiohead', title: 'Kid A')] }
+
+    before { stub_request(:get, profile_url).to_return(body: pagedata_page(collection_blob(collection))) }
+
+    context 'when the source finds items' do
+      it 'returns them' do
+        expect(items.keys).to eq(['a100'])
+      end
+
+      it 'reports the count' do
+        expect { items }.to output(/Found 1 downloadable item\(s\)\./).to_stderr
+      end
+    end
+
+    # fetch_collection signals "nothing" with nil.
+    context 'when the source returns nil' do
+      let(:collection) { [] }
+
+      it { is_expected.to be_nil }
+
+      it 'says nothing was found' do
+        expect { items }.to output(/No downloadable items found\./).to_stderr
+      end
+    end
+
+    # resolve_url_items signals "nothing" with an empty hash instead.
+    context 'when the source returns an empty hash' do
+      let(:unowned_url) { 'https://somebody.bandcamp.com/album/not-owned' }
+      let(:options) { { username: 'testuser', include_hidden: false, urls: [unowned_url] } }
+
+      before do
+        stub_request(:get, unowned_url).to_return(body: tralbum_page(artist: 'Somebody', title: 'Not Owned', id: 999))
+      end
+
+      it { is_expected.to be_nil }
+
+      it 'says nothing was found' do
+        expect { items }.to output(/No downloadable items found\./).to_stderr
+      end
+    end
+  end
+
   describe '#resolve_url_items' do
     subject(:items) { cli.send(:resolve_url_items, client, options) }
 
@@ -886,6 +992,14 @@ RSpec.describe BandcampDlRb::CLI do
       it 'fetches the collection only once' do
         items
         expect(a_request(:get, profile_url)).to have_been_made.once
+      end
+    end
+
+    context 'with the same url twice' do
+      let(:options) { { urls: [album_url, album_url], username: 'testuser', include_hidden: false } }
+
+      it 'keeps a single entry' do
+        expect(items.keys).to eq(['p403398974'])
       end
     end
 
@@ -983,6 +1097,28 @@ RSpec.describe BandcampDlRb::CLI do
       let(:options) { { username: 'testuser', filter: '[', include_hidden: false } }
 
       it { is_expected.to be_nil }
+    end
+  end
+
+  describe '#compile_filter' do
+    subject(:regex) { cli.send(:compile_filter, pattern) }
+
+    context 'with a valid pattern' do
+      let(:pattern) { 'radiohead' }
+
+      it 'matches case-insensitively' do
+        expect(regex).to match('RadioHead')
+      end
+    end
+
+    context 'with an invalid pattern' do
+      let(:pattern) { '[' }
+
+      it { is_expected.to be_nil }
+
+      it 'explains the problem' do
+        expect { regex }.to output(/Invalid --filter regex:/).to_stderr
+      end
     end
   end
 
