@@ -574,6 +574,30 @@ RSpec.describe BandcampDlRb::Downloader do
     end
   end
 
+  describe '.default_temp_base' do
+    subject { described_class.default_temp_base }
+
+    before { allow(ENV).to receive(:fetch).and_call_original }
+
+    context 'when XDG_CACHE_HOME is set' do
+      before { allow(ENV).to receive(:fetch).with('XDG_CACHE_HOME', nil).and_return('/xdg/cache') }
+
+      it { is_expected.to eq('/xdg/cache/bandcamp-dl-rb') }
+    end
+
+    context 'when XDG_CACHE_HOME is empty' do
+      before { allow(ENV).to receive(:fetch).with('XDG_CACHE_HOME', nil).and_return('') }
+
+      it { is_expected.to eq(File.join(Dir.home, '.cache', 'bandcamp-dl-rb')) }
+    end
+
+    context 'when XDG_CACHE_HOME is unset' do
+      before { allow(ENV).to receive(:fetch).with('XDG_CACHE_HOME', nil).and_return(nil) }
+
+      it { is_expected.to eq(File.join(Dir.home, '.cache', 'bandcamp-dl-rb')) }
+    end
+  end
+
   describe '.temp_dir_for' do
     subject(:temp_dir) { described_class.temp_dir_for('sale_item_id' => 7) }
 

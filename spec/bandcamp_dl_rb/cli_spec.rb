@@ -258,6 +258,15 @@ RSpec.describe BandcampDlRb::CLI do
         exit_code
         expect(BandcampDlRb::Downloader).to have_received(:cleanup_old_partial_downloads).with('/some/tmp')
       end
+
+      context 'when the cleanup fails' do
+        before { allow(BandcampDlRb::Downloader).to receive(:cleanup_old_partial_downloads).and_return(false) }
+
+        it 'carries on to authentication' do
+          exit_code
+          expect(BandcampDlRb::CookieExtractor).to have_received(:get_identity_cookie)
+        end
+      end
     end
 
     context 'with valid options and no --temp-dir' do
@@ -275,6 +284,11 @@ RSpec.describe BandcampDlRb::CLI do
       let(:args) { ['myuser'] }
 
       it { is_expected.to eq(1) }
+
+      it 'does not clean up partial downloads' do
+        exit_code
+        expect(BandcampDlRb::Downloader).not_to have_received(:cleanup_old_partial_downloads)
+      end
     end
 
     context 'with --items but no username' do

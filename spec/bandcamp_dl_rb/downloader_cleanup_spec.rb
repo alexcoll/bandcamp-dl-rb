@@ -160,6 +160,12 @@ RSpec.describe BandcampDlRb::Downloader do
       it 'returns false' do
         expect(cleanup).to be false
       end
+
+      it 'logs why' do
+        allow(BandcampDlRb).to receive(:log)
+        cleanup
+        expect(BandcampDlRb).to have_received(:log).with(/\ACould not clean up partial downloads in #{Regexp.escape(base)}: /)
+      end
     end
 
     context 'with a directory made by temp_dir_for' do
