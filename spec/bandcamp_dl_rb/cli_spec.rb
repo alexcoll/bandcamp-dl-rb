@@ -378,6 +378,10 @@ RSpec.describe BandcampDlRb::CLI do
       before { allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return('test-id') }
 
       it { is_expected.to eq('test-id') }
+
+      it 'reports success' do
+        expect { identity }.to output(/Authenticated with Bandcamp\./).to_stderr
+      end
     end
 
     context 'when no cookie can be read' do
@@ -877,13 +881,14 @@ RSpec.describe BandcampDlRb::CLI do
 
     let(:client) { BandcampDlRb::Client.new('ident') }
     let(:profile_url) { 'https://bandcamp.com/testuser' }
-    let(:options) { { username: 'testuser', include_hidden: false, urls: [], items: nil, filter: nil } }
+    let(:options) { { username: 'testuser', include_hidden: false, urls: urls, items: nil, filter: nil } }
+    let(:urls) { [] }
     let(:collection) { [sale_item(id: 100, artist: 'Radiohead', title: 'Kid A')] }
 
     before { stub_request(:get, profile_url).to_return(body: pagedata_page(collection_blob(collection))) }
 
-    context 'when the source finds items' do
-      it 'returns them' do
+    context 'when the collection has items' do
+      it 'returns the collection' do
         expect(items.keys).to eq(['a100'])
       end
 
@@ -892,8 +897,9 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
-    # fetch_collection signals "nothing" with nil.
-    context 'when the source returns nil' do
+    # The two "nothing found" paths below reach the same check from different
+    # sources: the collection comes back nil, a url lookup comes back {}.
+    context 'when the collection is empty' do
       let(:collection) { [] }
 
       it { is_expected.to be_nil }
@@ -903,10 +909,9 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
-    # resolve_url_items signals "nothing" with an empty hash instead.
-    context 'when the source returns an empty hash' do
+    context 'when no url resolves to an owned item' do
       let(:unowned_url) { 'https://somebody.bandcamp.com/album/not-owned' }
-      let(:options) { { username: 'testuser', include_hidden: false, urls: [unowned_url] } }
+      let(:urls) { [unowned_url] }
 
       before do
         stub_request(:get, unowned_url).to_return(body: tralbum_page(artist: 'Somebody', title: 'Not Owned', id: 999))
