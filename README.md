@@ -11,7 +11,8 @@ library.
 - Outputs to a clean `Artist/Album/track` layout
 - Sync your whole collection, or download specific albums via **URL** or by **item ID**
 - Fast re-runs via a small local state file
-- Cross-platform: macOS and Linux (Windows is not supported)
+- Cross-platform: macOS and Linux
+  - Windows support via WSL. Untested in native windows
 
 ---
 
