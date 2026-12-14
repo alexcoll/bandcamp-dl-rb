@@ -34,7 +34,7 @@ RSpec.describe BandcampDlRb::CLI do
   describe '.parse_args' do
     subject(:options) { described_class.parse_args(args) }
 
-    let(:args) { ['--library', '/mnt/music', 'myuser'] }
+    let(:args) { ['--library', '/mnt/music', '-u', 'myuser'] }
 
     context 'with a username' do
       it 'sets the library' do
@@ -211,10 +211,18 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
-    context 'with --url and a positional username' do
-      let(:args) { ['--library', '/x', '--url', 'https://radiohead.bandcamp.com/album/in-rainbows', 'testuser'] }
+    context 'with --long-form --username' do
+      let(:args) { ['--library', '/x', '--username', 'longuser'] }
 
-      it { is_expected.to include(username: 'testuser') }
+      it { is_expected.to include(username: 'longuser') }
+    end
+
+    context 'with a deprecated positional username' do
+      let(:args) { ['--library', '/x', 'testuser'] }
+
+      it 'keeps it as a positional argument for the run to resolve' do
+        expect(options).to include(positional_args: ['testuser'], username: nil)
+      end
     end
 
     context 'with --help' do
@@ -296,6 +304,72 @@ RSpec.describe BandcampDlRb::CLI do
       it 'does not clean up partial downloads' do
         exit_code
         expect(BandcampDlRb::Downloader).not_to have_received(:cleanup_old_partial_downloads)
+      end
+    end
+
+    context 'with -u and a library' do
+      let(:args) { ['--library', dest, '-u', 'testuser'] }
+
+      before { allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil) }
+
+      it 'does not warn about deprecation' do
+        exit_code
+        expect(err.string).not_to include('deprecated')
+      end
+    end
+
+    context 'with a positional username' do
+      let(:args) { ['--library', dest, 'testuser'] }
+
+      before { allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil) }
+
+      it 'warns that it is deprecated' do
+        exit_code
+        expect(err.string).to include('positional argument is deprecated; use -u/--username')
+      end
+    end
+
+    context 'with --username and the same positional username' do
+      let(:args) { ['--library', dest, '-u', 'testuser', 'testuser'] }
+
+      before { allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil) }
+
+      it 'warns that the positional form is deprecated' do
+        exit_code
+        expect(err.string).to include('deprecated')
+      end
+    end
+
+    context 'with --username and a different positional username' do
+      let(:args) { ['--library', '/x', '-u', 'one', 'two'] }
+
+      it { is_expected.to eq(1) }
+
+      it 'reports the conflict' do
+        exit_code
+        expect(err.string).to include('conflicting usernames')
+      end
+    end
+
+    context 'with more than one positional argument' do
+      let(:args) { ['--library', '/x', 'one', 'two'] }
+
+      it { is_expected.to eq(1) }
+
+      it 'reports the unexpected argument' do
+        exit_code
+        expect(err.string).to include('unexpected argument(s): two')
+      end
+    end
+
+    context 'with --items and --username' do
+      let(:args) { ['--library', dest, '--items', 'a100', '-u', 'testuser'] }
+
+      before { allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil) }
+
+      it 'passes validation and fails later on authentication' do
+        exit_code
+        expect(err.string).to include('Could not find Bandcamp identity cookie')
       end
     end
 

@@ -4,7 +4,7 @@ bandcamp_dl_rb \- download your Bandcamp purchases into a Plex-friendly
 music library
 .SH SYNOPSIS
 .B bandcamp_dl_rb
-[\fIoptions\fR] \fIbandcamp-username\fR
+[\fIoptions\fR] \fB\-u\fR \fIbandcamp-username\fR
 .br
 .B bandcamp_dl_rb
 [\fIoptions\fR] \fB\-\-url\fR \fIurl\fR ...
@@ -22,7 +22,9 @@ into a clean
 .IR Artist / Album / track
 layout.
 .PP
-Provide your Bandcamp username to sync your whole collection, or pass specific
+Provide your Bandcamp username with
+.B \-u
+to sync your whole collection, or pass specific
 album or track page URLs with
 .B \-\-url,
 item IDs with
@@ -67,6 +69,12 @@ it, share it, or leave it in shell history.
 .SH OPTIONS
 .SS Authentication
 .TP
+.BR \-u ", " \-\-username " " \fINAME\fR
+Bandcamp username whose collection to download. Required unless
+.B \-\-url
+is given. Passing the username as a bare positional argument still works but is
+deprecated, prints a warning, and will be removed in a future release.
+.TP
 .BR \-c ", " \-\-cookie-file " " \fIPATH\fR
 Path to a Netscape-format cookies.txt file, or a raw
 .B identity
@@ -100,7 +108,8 @@ moves on) if it is not owned by your account.
 .BR \-\-items " " \fIIDS\fR
 Download specific collection items by ID, for example
 .BR a100,t200 .
-Requires the username argument. IDs appear in
+Requires
+.BR \-\-username . IDs appear in
 .B \-\-dry-run
 output as
 .RI [a100]
@@ -108,7 +117,8 @@ output as
 .TP
 .BR \-\-filter " " \fIREGEX\fR
 Download only collection items whose artist or title matches the given regex
-(case-insensitive). Requires the username argument. The regex is matched
+(case-insensitive). Requires
+.BR \-\-username . The regex is matched
 against
 .IR "artist title" ,
 so it can match both fields, e.g.
