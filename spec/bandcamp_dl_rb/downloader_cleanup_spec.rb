@@ -8,6 +8,8 @@ RSpec.describe BandcampDlRb::Downloader do
 
     let(:base) { Dir.mktmpdir }
 
+    before { allow(BandcampDlRb).to receive(:log) }
+
     after { FileUtils.rm_rf(base) }
 
     context 'when the base directory is missing' do
@@ -37,6 +39,40 @@ RSpec.describe BandcampDlRb::Downloader do
         it 'returns true' do
           expect(cleanup).to be true
         end
+
+        it 'logs how many were removed, the space freed and where' do
+          File.write(File.join(entry, 'download.flac'), 'x' * 2048)
+          File.utime(entry_mtime, entry_mtime, entry) # the write refreshed it
+          cleanup
+          expect(BandcampDlRb).to have_received(:log)
+            .with("Removed 1 stale partial download (2.0 KB) from #{base}")
+        end
+      end
+
+      context 'with several stale directories' do
+        let(:second) { File.join(base, 'bc20240101-5678-def456') }
+
+        before do
+          FileUtils.mkdir_p(second)
+          File.utime(entry_mtime, entry_mtime, second)
+        end
+
+        it 'pluralises the summary' do
+          cleanup
+          expect(BandcampDlRb).to have_received(:log).with(/\ARemoved 2 stale partial downloads /)
+        end
+      end
+
+      context 'when a stale directory survives removal' do
+        before do
+          allow(FileUtils).to receive(:rm_rf).and_call_original
+          allow(FileUtils).to receive(:rm_rf).with(entry)
+        end
+
+        it 'does not report it as removed' do
+          cleanup
+          expect(BandcampDlRb).not_to have_received(:log)
+        end
       end
 
       context 'with a recent directory (another run may be using it)' do
@@ -45,6 +81,11 @@ RSpec.describe BandcampDlRb::Downloader do
         it 'leaves it alone' do
           cleanup
           expect(Dir.exist?(entry)).to be true
+        end
+
+        it 'logs nothing' do
+          cleanup
+          expect(BandcampDlRb).not_to have_received(:log)
         end
       end
 
@@ -162,7 +203,6 @@ RSpec.describe BandcampDlRb::Downloader do
       end
 
       it 'logs why' do
-        allow(BandcampDlRb).to receive(:log)
         cleanup
         expect(BandcampDlRb).to have_received(:log)
           .with(/\ACould not clean up partial downloads in #{Regexp.escape(base)}: /)
