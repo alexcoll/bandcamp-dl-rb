@@ -9,4 +9,5 @@ coverage/
 .bandcamp-sync.json
 .DS_Store
 cookies*.txt
-cookies.txt.claude/worktrees/
+cookies.txt
+.claude/worktrees/
