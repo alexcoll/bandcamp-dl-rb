@@ -879,6 +879,126 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
+    context 'with a date range' do
+      let(:kid_a_url) { 'https://radiohead.bandcamp.com/album/kid-a' }
+      let(:collection_items) do
+        [
+          sale_item(id: 100, artist: 'Radiohead', title: 'Kid A',
+                    'purchased' => '15 Jun 2023 10:00:00 GMT', 'tralbum_id' => 111),
+          sale_item(id: 200, artist: 'Radiohead', title: 'Amnesiac', 'purchased' => '10 Mar 2024 10:00:00 GMT'),
+          sale_item(id: 300, artist: 'Aphex Twin', title: 'Windowlicker', type: 't',
+                    'purchased' => '01 May 2024 10:00:00 GMT')
+        ]
+      end
+
+      before do
+        stub_request(:get, kid_a_url).to_return(body: tralbum_page(artist: 'Radiohead', title: 'Kid A', id: 111))
+      end
+
+      def downloaded_keys(*flags)
+        downloaded = recording_downloader
+        run_cli(['--library', dest, *flags, 'testuser'])
+        downloaded.map { |d| d[:key] }
+      end
+
+      context 'when running in items mode' do
+        it 'drops requested ids purchased before --since' do
+          expect(downloaded_keys('--items', 'a100,a200', '--since', '2024-01-01')).to eq(['a200'])
+        end
+
+        it 'drops requested ids purchased on or after --until' do
+          expect(downloaded_keys('--items', 'a100,a200', '--until', '2024-01-01')).to eq(['a100'])
+        end
+
+        it 'applies both ends of the range together' do
+          flags = ['--items', 'a100,a200,t300', '--since', '2024-01-01', '--until', '2024-04-01']
+          expect(downloaded_keys(*flags)).to eq(['a200'])
+        end
+
+        it 'fails without downloading when no requested id is in range' do
+          downloaded = recording_downloader
+          result = run_cli(['--library', dest, '--items', 'a100', '--since', '2024-01-01', 'testuser'])
+          expect([result[:exit_code], downloaded]).to eq([1, []])
+        end
+
+        it 'fails without downloading when the whole collection is out of range' do
+          downloaded = recording_downloader
+          result = run_cli(['--library', dest, '--items', 'a100', '--since', '2030-01-01', 'testuser'])
+          expect([result[:exit_code], downloaded]).to eq([1, []])
+        end
+      end
+
+      context 'when running in filter mode' do
+        it 'drops matches purchased before --since' do
+          expect(downloaded_keys('--filter', 'radiohead', '--since', '2024-01-01')).to eq(['a200'])
+        end
+
+        it 'drops matches purchased on or after --until' do
+          expect(downloaded_keys('--filter', 'radiohead', '--until', '2024-01-01')).to eq(['a100'])
+        end
+
+        it 'fails without downloading when no match is in range' do
+          downloaded = recording_downloader
+          result = run_cli(['--library', dest, '--filter', 'aphex', '--until', '2024-01-01', 'testuser'])
+          expect([result[:exit_code], downloaded]).to eq([1, []])
+        end
+      end
+
+      context 'when running in URL mode' do
+        let(:library) { File.join(dest, 'library') }
+
+        %w[--since --until].each do |flag|
+          context "with #{flag}" do
+            let(:result) { run_cli(['--library', library, '--url', kid_a_url, flag, '2024-01-01', 'testuser']) }
+
+            before { recording_downloader }
+
+            it 'exits with 1' do
+              expect(result[:exit_code]).to eq(1)
+            end
+
+            it 'says the two cannot be combined' do
+              expect(result[:output]).to include('--since/--until cannot be combined with --url')
+            end
+
+            it 'stops before authenticating' do
+              result
+              expect(BandcampDlRb::CookieExtractor).not_to have_received(:get_identity_cookie)
+            end
+
+            it 'downloads nothing' do
+              result
+              expect(BandcampDlRb::Downloader).not_to have_received(:download_album)
+            end
+
+            it 'leaves the library untouched' do
+              result
+              expect(File.exist?(library)).to be(false)
+            end
+          end
+        end
+
+        it 'is rejected even when --items is also given' do
+          recording_downloader
+          argv = ['--library', library, '--url', kid_a_url, '--items', 'a100', '--since', '2024-01-01', 'testuser']
+          expect(run_cli(argv)[:exit_code]).to eq(1)
+        end
+      end
+
+      # --url shares a per-instance collection cache; a date-filtered run must
+      # not be what a later, unfiltered lookup reads from.
+      context 'with a --url run following a date-filtered run on the same instance' do
+        before { allow(BandcampDlRb).to receive(:log) }
+
+        it 'still finds a purchase outside the earlier range' do
+          downloaded = recording_downloader
+          cli.run(['--library', dest, '--filter', 'radiohead', '--since', '2024-01-01', 'testuser'])
+          cli.run(['--library', dest, '--url', kid_a_url, 'testuser'])
+          expect(downloaded.map { |d| d[:key] }).to eq(%w[a200 a100])
+        end
+      end
+    end
+
     context 'with --dry-run' do
       let(:downloads_page) do
         pagedata_page(
