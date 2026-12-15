@@ -51,6 +51,20 @@ RSpec.describe BandcampDlRb::CookieExtractor::CookiesFile do
       it { is_expected.to be_nil }
     end
 
+    context 'with an identity cookie on a lookalike host' do
+      let(:cookie_lines) { [BandcampFixtures.cookie_line('identity', 'lookalike', host: '.notbandcamp.com')] }
+
+      it { is_expected.to be_nil }
+    end
+
+    ['bandcamp.com', '.bandcamp.com', 'artist.bandcamp.com'].each do |host|
+      context "with an identity cookie on #{host}" do
+        let(:cookie_lines) { [BandcampFixtures.cookie_line('identity', 'mine', host: host)] }
+
+        it { is_expected.to eq('mine') }
+      end
+    end
+
     context 'with an empty file' do
       let(:cookie_lines) { [] }
 
@@ -200,6 +214,28 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
         db.close
 
         expect(identity).to be_nil
+      end
+    end
+
+    context 'with the cookie on a lookalike host' do
+      it 'ignores it' do
+        db = build_profile('abc.default-release')
+        add_cookie(db, name: 'identity', value: 'LOOKALIKE', host: '.notbandcamp.com')
+        db.close
+
+        expect(identity).to be_nil
+      end
+    end
+
+    ['bandcamp.com', '.bandcamp.com', 'artist.bandcamp.com'].each do |host|
+      context "with the cookie on #{host}" do
+        it 'returns the value' do
+          db = build_profile('abc.default-release')
+          add_cookie(db, name: 'identity', value: 'MINE', host: host)
+          db.close
+
+          expect(identity).to eq('MINE')
+        end
       end
     end
 

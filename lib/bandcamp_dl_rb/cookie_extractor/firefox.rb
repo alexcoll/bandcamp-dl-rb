@@ -8,7 +8,7 @@ module BandcampDlRb
     class Firefox
       COOKIE_DB = 'cookies.sqlite'
       IDENTITY_SQL = "SELECT value FROM moz_cookies WHERE name = 'identity' " \
-                     "AND host LIKE '%bandcamp.com%' LIMIT 1"
+                     "AND (host = 'bandcamp.com' OR host LIKE '%.bandcamp.com') LIMIT 1"
 
       # Top-level directory containing the Firefox profile folders.
       def self.profile_dir
