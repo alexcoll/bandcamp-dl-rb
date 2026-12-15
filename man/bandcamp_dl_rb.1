@@ -1,4 +1,4 @@
-.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.1" "User Commands"
+.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.2" "User Commands"
 .SH NAME
 bandcamp_dl_rb \- download your Bandcamp purchases into a Plex-friendly
 music library
@@ -125,6 +125,16 @@ Only items purchased on or after
 .BR \-\-until " " \fIDATE\fR
 Only items purchased before
 .IR YYYY-MM-DD .
+.IP
+.B \-\-since
+and
+.B \-\-until
+also narrow
+.B \-\-items
+and
+.BR \-\-filter .
+They cannot be combined with
+.BR \-\-url .
 .SS Behavior
 .TP
 .BR \-j ", " \-\-jobs " " \fIN\fR
