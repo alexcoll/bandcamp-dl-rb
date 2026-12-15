@@ -444,6 +444,67 @@ RSpec.describe BandcampDlRb::CLI do
       downloaded
     end
 
+    context 'with more than one positional argument' do
+      let(:library) { File.join(dest, 'library') }
+      let(:args) { ['--library', library, 'testuser', 'bob', 'carol'] }
+      let(:result) { run_cli(args) }
+
+      before { recording_downloader }
+
+      it 'exits with 1' do
+        expect(result[:exit_code]).to eq(1)
+      end
+
+      it 'names every unexpected argument' do
+        expect(result[:output]).to include("ERROR: unexpected argument(s): bob carol\n")
+      end
+
+      it 'prints the usage' do
+        expect(result[:output]).to include('Usage:')
+      end
+
+      it 'does not sync the first username' do
+        result
+        expect(a_request(:get, profile_url)).not_to have_been_made
+      end
+
+      it 'does not create the library' do
+        result
+        expect(File).not_to exist(library)
+      end
+
+      it 'does not clean up partial downloads' do
+        result
+        expect(BandcampDlRb::Downloader).not_to have_received(:cleanup_old_partial_downloads)
+      end
+
+      context 'with options between them' do
+        let(:args) { ['testuser', '--library', library, 'bob'] }
+
+        it 'rejects the extra one' do
+          expect(result[:output]).to include('ERROR: unexpected argument(s): bob')
+        end
+      end
+
+      context 'when they follow --' do
+        let(:args) { ['--library', library, '--', 'testuser', '--force'] }
+
+        it 'rejects the extra one' do
+          expect(result[:output]).to include('ERROR: unexpected argument(s): --force')
+        end
+      end
+
+      context 'with --url' do
+        let(:args) do
+          ['--library', library, '--url', 'https://radiohead.bandcamp.com/album/in-rainbows', 'testuser', 'bob']
+        end
+
+        it 'rejects the extra one' do
+          expect(result[:output]).to include('ERROR: unexpected argument(s): bob')
+        end
+      end
+    end
+
     context 'when running in URL mode' do
       let(:album_url) { 'https://radiohead.bandcamp.com/album/in-rainbows' }
       let(:owned) do
