@@ -488,8 +488,18 @@ RSpec.describe BandcampDlRb::CookieExtractor do
     context 'with an unrecognised browser' do
       let(:browser) { 'netscape' }
 
-      it 'answers nil rather than searching' do
+      it 'answers nil' do
         expect(identity).to be_nil
+      end
+
+      it 'does not search Firefox' do
+        identity
+        expect(BandcampDlRb::CookieExtractor::Firefox).not_to have_received(:find)
+      end
+
+      it 'does not search Safari' do
+        identity
+        expect(BandcampDlRb::CookieExtractor::Safari).not_to have_received(:find)
       end
     end
 
