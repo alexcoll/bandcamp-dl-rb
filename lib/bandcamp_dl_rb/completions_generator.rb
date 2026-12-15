@@ -66,11 +66,12 @@ module BandcampDlRb
     end
 
     # { switch => [values] } for options restricted to a fixed set of values.
+    # OptionParser gives bare --no-* flags a boolean pattern too, so only
+    # switches that take an argument count.
     def enumerated_switches
-      @enumerated_switches ||= @switches.each_with_object({}) do |switch, result|
-        values = switch.pattern.keys.map(&:to_s) if switch.pattern.is_a?(Hash)
-        result[switch] = values if values && !values.empty?
-      end
+      @enumerated_switches ||= @switches.select { |switch| switch.arg && switch.pattern.is_a?(Hash) }
+                                        .to_h { |switch| [switch, switch.pattern.keys.map(&:to_s)] }
+                                        .reject { |_, values| values.empty? }
     end
 
     def tokens(switch)

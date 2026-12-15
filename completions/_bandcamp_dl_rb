@@ -5,12 +5,6 @@ _bandcamp_dl_rb() {
   format_values=(flac mp3-320 mp3-v0 wav aiff-lossless aac-hi alac vorbis)
   local -a browser_values
   browser_values=(firefox safari auto)
-  local -a no_unzip_values
-  no_unzip_values=(- no false + yes true nil)
-  local -a no_state_file_values
-  no_state_file_values=(- no false + yes true nil)
-  local -a no_progress_values
-  no_progress_values=(- no false + yes true nil)
 
   _arguments \
     '{-l,--library}[Plex library root path (required)]:file:_files' \

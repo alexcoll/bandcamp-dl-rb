@@ -8,6 +8,7 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
   let(:switches) { BandcampDlRb::CLI.option_parser.top.list.grep(OptionParser::Switch) }
   let(:long_options) { switches.flat_map(&:long) }
   let(:completions_dir) { File.expand_path('../../completions', __dir__) }
+  let(:negated_flags) { %w[--no-unzip --no-state-file --no-progress] }
 
   describe 'committed completion files' do
     it 'match what the generator produces (run `rake completions:generate` to refresh)' do
@@ -48,6 +49,25 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
       expect(free_form).to include('--library|-l', '--cookie-file|-c', '--jobs|-j', '--filter')
     end
 
+    # Loads the script into bash and returns what Tab offers right after +flag+.
+    def replies_after(flag)
+      harness = <<~BASH
+        #{script}
+        COMP_WORDS=(bandcamp_dl_rb #{flag} '')
+        COMP_CWORD=2
+        _bandcamp_dl_rb
+        echo "${COMPREPLY[*]}"
+      BASH
+      out, err, status = Open3.capture3('bash', stdin_data: harness)
+      raise err unless status.success?
+
+      out.split
+    end
+
+    it 'offers the next option, not boolean words, after a negated flag' do
+      expect(negated_flags.map { |flag| replies_after(flag) }).to all(eq(long_options))
+    end
+
     it 'is valid bash' do
       _out, err, status = Open3.capture3('bash', '-n', stdin_data: script)
       expect(status).to be_success, err
@@ -78,6 +98,10 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
       expect(script).to include(':FORMAT:(${(j: :)format_values})')
     end
 
+    it 'defines no value list for negated flags' do
+      expect(script).not_to match(/no_\w+_values/)
+    end
+
     context 'with brackets and quotes in a description' do
       let(:parser) { OptionParser.new { |opts| opts.on('--odd [X]', "it's [odd]") } }
       let(:script) { described_class.new(parser).zsh }
@@ -99,6 +123,22 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
 
     it 'restricts enumerated options to their values' do
       expect(script).to match(/-l browser .* -x -a 'firefox safari auto'/)
+    end
+
+    it 'takes no argument after a negated flag' do
+      lines = negated_flags.map { |flag| script[/^.* -l #{flag.delete_prefix('--')} .*$/] }
+
+      # Nothing may follow the description: no -x, -r or -a.
+      expect(lines).to all(match(/ -d '[^']*'\z/))
+    end
+
+    context 'with an enumerated option whose argument is optional' do
+      let(:parser) { OptionParser.new { |opts| opts.on('--mode [MODE]', %w[fast slow], 'Mode') } }
+      let(:script) { described_class.new(parser).fish }
+
+      it 'still restricts it to its values' do
+        expect(script).to include("-x -a 'fast slow'")
+      end
     end
 
     context 'with a single quote in a description' do
