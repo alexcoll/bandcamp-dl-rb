@@ -166,9 +166,11 @@ module BandcampDlRb
     def load_pagedata(username)
       pagedata = get_pagedata(format(BandcampDlRb::USER_URL, username))
       return nil unless pagedata
-      return pagedata if pagedata.key?('collection_count')
 
-      log "ERROR: No collection info found. Is '#{username}' your correct Bandcamp username?"
+      problem = ProfilePage.problem(pagedata, username)
+      return pagedata unless problem
+
+      log "ERROR: #{problem}"
       nil
     end
 
