@@ -71,6 +71,8 @@ RSpec/DescribeClass:
     - 'spec/bandcamp_dl_rb/completions_spec.rb'
     # Describes the roff manpage, not a class.
     - 'spec/bandcamp_dl_rb/manpage_spec.rb'
+    # Describes the README, not a class.
+    - 'spec/bandcamp_dl_rb/readme_spec.rb'
 RSpec/MultipleDescribes:
   Exclude:
     # One top-level group per class under test: Firefox, Safari and the

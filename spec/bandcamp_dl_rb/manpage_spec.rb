@@ -26,6 +26,10 @@ RSpec.describe 'man/bandcamp_dl_rb.1', :parity do
       expect(manpage).to include('.TH BANDCAMP_DL_RB 1')
     end
 
+    it 'carries the current version' do
+      expect(manpage).to include(%("bandcamp-dl-rb #{BandcampDlRb::VERSION}"))
+    end
+
     it 'has a NAME section' do
       expect(manpage).to include('.SH NAME')
     end

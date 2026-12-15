@@ -31,10 +31,11 @@ or a regex with
 .B \-\-filter
 to download exactly what you want.
 .PP
-A small state file,
+Later runs skip albums whose files are already in the library. A small state
+file,
 .BR .bandcamp\-sync.json ,
-is written into the library after each run so subsequent runs skip albums that
-are already present.
+is also written into the library after each run as a record; it is not read
+back.
 .PP
 To find your username, visit bandcamp.com and look at your profile URL; it ends
 in your username (for example
@@ -183,8 +184,9 @@ Do not write a sync state file at all. Downloads still proceed; only the state
 file is suppressed.
 .TP
 .B \-\-dry-run
-List what would be downloaded, with item IDs and sizes, without downloading
-anything.
+List what would be downloaded, with item IDs and sizes, without saving any
+audio. Each item's download page is still requested, and the file server is
+asked for the size when the page gives none.
 .TP
 .B \-\-no-progress
 Do not draw progress bars for in-flight downloads. Bars are drawn by
