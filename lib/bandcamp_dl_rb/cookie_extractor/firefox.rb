@@ -10,15 +10,33 @@ module BandcampDlRb
       IDENTITY_SQL = "SELECT value FROM moz_cookies WHERE name = 'identity' " \
                      "AND host LIKE '%bandcamp.com%' LIMIT 1"
 
-      # Top-level directory containing the Firefox profile folders.
-      def self.profile_dir
+      # Relative to the home directory. Flatpak installs may use either layout;
+      # Snap installs ignore the XDG one.
+      LINUX_HOME_ROOTS = [
+        '.mozilla/firefox',
+        '.var/app/org.mozilla.firefox/config/mozilla/firefox',
+        '.var/app/org.mozilla.firefox/.mozilla/firefox',
+        'snap/firefox/common/.mozilla/firefox'
+      ].freeze
+
+      # Directories that may contain Firefox profile folders, in search order.
+      def self.profile_dirs
         case RUBY_PLATFORM
         when /darwin/
-          File.join(Dir.home, 'Library/Application Support/Firefox/Profiles')
+          [File.join(Dir.home, 'Library/Application Support/Firefox/Profiles')]
         else
-          File.join(Dir.home, '.mozilla/firefox')
+          [xdg_profile_dir, *LINUX_HOME_ROOTS.map { |root| File.join(Dir.home, root) }]
         end
       end
+
+      # Where new installs of Firefox 147 and later keep their profiles.
+      def self.xdg_profile_dir
+        config = ENV.fetch('XDG_CONFIG_HOME', '')
+        # The XDG spec says to ignore an empty or relative value.
+        config = File.join(Dir.home, '.config') unless config.start_with?('/')
+        File.join(config, 'mozilla/firefox')
+      end
+      private_class_method :xdg_profile_dir
 
       # Returns the identity cookie value, or nil if none is found.
       def self.find(profile_root = nil)
@@ -40,13 +58,11 @@ module BandcampDlRb
       private
 
       def profiles
-        return [] unless Dir.exist?(profiles_root)
-
-        Dir.glob(File.join(profiles_root, '*'))
+        profile_roots.flat_map { |root| Dir.glob(File.join(root, '*')) }
       end
 
-      def profiles_root
-        @profile_root || self.class.profile_dir
+      def profile_roots
+        @profile_root ? [@profile_root] : self.class.profile_dirs
       end
 
       def cookie_path_for(profile)
