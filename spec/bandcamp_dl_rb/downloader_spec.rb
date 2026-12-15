@@ -355,7 +355,9 @@ RSpec.describe BandcampDlRb::Downloader do
 
       before { allow(described_class).to receive(:sleep) }
 
-      it 'reports success anyway' do
+      it { is_expected.to eq(:failed) }
+
+      it 'keeps the archive' do
         outcome
         expect(File).to exist(File.join(album_dir, 'Kid A.zip'))
       end
@@ -370,6 +372,78 @@ RSpec.describe BandcampDlRb::Downloader do
       end
 
       it { is_expected.to eq(:skipped) }
+    end
+
+    context 'with force over an already extracted album' do
+      let(:extra) { { force: true } }
+      let(:archive) { zip_bytes('01 Track.flac' => 'new', '02 Track.flac' => 'second') }
+      let(:old_track) { File.join(album_dir, '01 Track.flac') }
+
+      before do
+        FileUtils.mkdir_p(album_dir)
+        File.write(old_track, 'old')
+      end
+
+      it { is_expected.to eq(:downloaded) }
+
+      it 'replaces the existing track' do
+        outcome
+        expect(File.read(old_track)).to eq('new')
+      end
+
+      # Also pins that no zip and no staging folder are left behind.
+      it 'extracts every track and leaves nothing else' do
+        outcome
+        expect(Dir.children(album_dir)).to contain_exactly('01 Track.flac', '02 Track.flac')
+      end
+
+      it 'removes the zip an earlier failed run left behind' do
+        File.write(File.join(album_dir, 'Kid A.zip'), 'stale')
+        outcome
+        expect(File).not_to exist(File.join(album_dir, 'Kid A.zip'))
+      end
+
+      it 'keeps the existing cover' do
+        File.write(File.join(album_dir, 'cover.jpg'), 'cdn-cover')
+        stub_request(:get, download_url)
+          .to_return(body: zip_bytes('01 Track.flac' => 'new', 'cover.jpg' => 'zipcover'))
+        outcome
+        expect(File.read(File.join(album_dir, 'cover.jpg'))).to eq('cdn-cover')
+      end
+
+      context 'with a cover in each of two folders' do
+        let(:archive) { zip_bytes('CD1/cover.jpg' => 'one', 'CD2/cover.jpg' => 'two', '01 Track.flac' => 'new') }
+
+        it { is_expected.to eq(:downloaded) }
+      end
+
+      context 'with unzip disabled' do
+        let(:extra) { { force: true, unzip: false } }
+
+        it 'saves the archive' do
+          outcome
+          expect(File.binread(File.join(album_dir, 'Kid A.zip'))).to eq(archive.b)
+        end
+      end
+
+      # A failed refresh must not leave a mix of old and new tracks.
+      context 'when the archive cannot be fully extracted' do
+        let(:archive) do
+          zip_bytes('01 Track.flac' => 'new', '02 Track.flac' => 'second', 'CD2/02 Track.flac' => 'clash')
+        end
+
+        it { is_expected.to eq(:failed) }
+
+        it 'leaves the existing track untouched' do
+          outcome
+          expect(File.read(old_track)).to eq('old')
+        end
+
+        it 'adds only the saved archive' do
+          outcome
+          expect(Dir.children(album_dir)).to contain_exactly('01 Track.flac', 'Kid A.zip')
+        end
+      end
     end
 
     context 'with an album whose extraction failed once' do
@@ -1162,6 +1236,8 @@ RSpec.describe BandcampDlRb::Downloader do
         write_zip_at(file)
         allow(described_class).to receive(:extract_zip).and_return(false)
       end
+
+      it { is_expected.to be false }
 
       it 'keeps the archive' do
         placed

@@ -213,7 +213,7 @@ module BandcampDlRb
       tmp_file = download_to_temp(client, dl, tmp_dir, label: label)
       return :failed unless tmp_file
 
-      placed = place_download(tmp_file, album_dir, unzip: unzip, encoding: encoding)
+      placed = place_download(tmp_file, album_dir, unzip: unzip, encoding: encoding, force: force)
       placed ? :downloaded : :failed
     end
 
@@ -428,20 +428,23 @@ module BandcampDlRb
       Progress.current.start(label, total: size_bytes(download))
     end
 
-    def self.place_download(tmp_file, album_dir, unzip: true, encoding: nil)
+    # Returns false when the download could not be unpacked as requested, even
+    # though the archive itself is kept, so the run does not report success.
+    def self.place_download(tmp_file, album_dir, unzip: true, encoding: nil, force: false)
       unless zip_file?(tmp_file)
         FileUtils.cp(tmp_file, album_dir)
         BandcampDlRb.log "    Saved to #{album_dir}"
         return true
       end
 
-      return true if unzip && extract_zip(tmp_file, album_dir, encoding: encoding)
+      return keep_zip(tmp_file, album_dir) unless unzip
+      return true if extract_zip(tmp_file, album_dir, encoding: encoding, force: force)
 
-      # extract_zip rescues internally and returns false. Keep the archive
-      # instead: the ensure below drops the temp dir either way, so reporting
-      # failure here would throw away the only copy of the download and leave
-      # the album permanently un-downloadable.
+      # extract_zip rescues internally and returns false. Keep the archive: the
+      # ensure below drops the temp dir either way, so otherwise the only copy
+      # of the download would be thrown away.
       keep_zip(tmp_file, album_dir)
+      false
     ensure
       FileUtils.rm_rf(File.dirname(tmp_file))
     end
@@ -461,23 +464,45 @@ module BandcampDlRb
       "#{File.basename(album_dir)}.zip"
     end
 
-    def self.extract_zip(tmp_file, album_dir, encoding: nil)
-      Zip::File.open(tmp_file) do |zip|
-        zip.each do |entry|
-          basename = entry_basename(entry.name, encoding)
-          next if basename.nil?
-          next unless extractable_entry?(basename)
-
-          next if existing_cover?(basename, album_dir)
-
-          entry.extract(basename, destination_directory: album_dir)
-        end
+    def self.extract_zip(tmp_file, album_dir, encoding: nil, force: false)
+      if force
+        refresh_from_zip(tmp_file, album_dir, encoding)
+      else
+        extract_entries(tmp_file, album_dir, album_dir, encoding)
       end
       BandcampDlRb.log "    Extracted to #{album_dir}"
       true
     rescue StandardError => e
       BandcampDlRb.log "    Error extracting zip: #{e.message}"
       false
+    end
+
+    # Extracts into a hidden folder inside the album and moves the files over the
+    # existing ones only once every entry has been written, so a failed
+    # extraction leaves the album as it was. Extraction itself still refuses to
+    # overwrite, so two entries with the same name fail instead of one silently
+    # replacing the other.
+    def self.refresh_from_zip(tmp_file, album_dir, encoding)
+      Dir.mktmpdir('.refresh-', album_dir) do |staging|
+        extract_entries(tmp_file, album_dir, staging, encoding)
+        Dir.children(staging).each { |name| File.rename(File.join(staging, name), File.join(album_dir, name)) }
+      end
+      # A zip kept by an earlier run is superseded by the tracks just written.
+      FileUtils.rm_f(File.join(album_dir, zip_name(album_dir)))
+    end
+
+    def self.extract_entries(tmp_file, album_dir, target_dir, encoding)
+      Zip::File.open(tmp_file) do |zip|
+        zip.each do |entry|
+          basename = entry_basename(entry.name, encoding)
+          next if basename.nil?
+          next unless extractable_entry?(basename)
+
+          next if [album_dir, target_dir].any? { |dir| existing_cover?(basename, dir) }
+
+          entry.extract(basename, destination_directory: target_dir)
+        end
+      end
     end
 
     # Decodes a zip entry name to UTF-8 and returns just its basename, or nil
