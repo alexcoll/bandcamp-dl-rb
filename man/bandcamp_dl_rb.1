@@ -1,4 +1,4 @@
-.TH BANDCAMP_DL_RB 1 "2026-12-19" "bandcamp-dl-rb 1.6.7" "User Commands"
+.TH BANDCAMP_DL_RB 1 "2026-12-19" "bandcamp-dl-rb 1.6.8" "User Commands"
 .SH NAME
 bandcamp_dl_rb \- download your Bandcamp purchases into a Plex-friendly
 music library
@@ -162,9 +162,13 @@ flag decides when the collection is exhausted, so this never truncates the
 result.
 .TP
 .B \-\-force
-Re-download even if the album already exists, and refresh the
+Re-download even if the album already exists, replace its tracks, and refresh
+the
 .B album.json
 sidecar.
+If the new archive cannot be extracted, the existing tracks are left as they
+were, the archive is kept in the album folder, and the album is counted as
+failed.
 .TP
 .B \-\-no-unzip
 Save album downloads as ZIP archives (named after the album) instead of
