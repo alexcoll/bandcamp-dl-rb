@@ -436,6 +436,7 @@ module BandcampDlRb
 
     def download_items(client, items, options)
       @stats = { downloaded: 0, skipped: 0, failed: 0, unavailable: 0 }
+      @results = {}
       if (options[:jobs] || 1) > 1
         download_items_parallel(client, items, options)
       else
@@ -450,7 +451,7 @@ module BandcampDlRb
           force: options[:force], unzip: options[:unzip], encoding: options[:entry_encoding],
           temp_dir: options[:temp_dir]
         )
-        @stats[result] += 1
+        record_result(item, result)
       end
     end
 
@@ -472,14 +473,19 @@ module BandcampDlRb
             force: options[:force], unzip: options[:unzip], encoding: options[:entry_encoding],
             temp_dir: options[:temp_dir]
           )
-          stats_mutex.synchronize { @stats[result] += 1 }
+          stats_mutex.synchronize { record_result(item, result) }
         rescue ThreadError
           break
         rescue StandardError => e
           BandcampDlRb.log "  Error downloading #{item_label(item)}: #{e.message}"
-          stats_mutex.synchronize { @stats[:failed] += 1 }
+          stats_mutex.synchronize { record_result(item, :failed) }
         end
       end
+    end
+
+    def record_result(item, result)
+      @stats[result] += 1
+      @results[item_key(item)] = result
     end
 
     def item_label(item)
@@ -497,21 +503,17 @@ module BandcampDlRb
       options[:state_file] || File.join(options[:library], '.bandcamp-sync.json')
     end
 
-    def write_state_file(items, options)
+    def write_state_file(_items, options)
       return if state_file_disabled?(options)
 
-      state_file = state_file_path(options)
-      # The library root is created in #run, but an explicit --state-file may
-      # point somewhere else whose parent does not exist yet.
-      FileUtils.mkdir_p(File.dirname(state_file))
-      state = {
-        'last_sync' => Time.now.iso8601,
-        'username' => options[:username],
-        'item_count' => items.length,
-        'item_ids' => items.keys
-      }
-      File.write(state_file, JSON.pretty_generate(state))
-      BandcampDlRb.log "\nSync state saved to #{state_file}"
+      SyncState.new(state_file_path(options)).record(
+        @results, username: options[:username], include_hidden: options[:include_hidden], full: full_sync?(options)
+      )
+    end
+
+    # Any option that narrows the selection makes the run partial.
+    def full_sync?(options)
+      options[:urls].empty? && options.values_at(:items, :filter, :since, :until_date).none?
     end
 
     def print_summary(stats, _items, options)

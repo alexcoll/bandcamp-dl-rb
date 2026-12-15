@@ -19,6 +19,7 @@ require 'bandcamp_dl_rb/progress/entry'
 require 'bandcamp_dl_rb/progress'
 require 'bandcamp_dl_rb/client'
 require 'bandcamp_dl_rb/downloader'
+require 'bandcamp_dl_rb/sync_state'
 require 'bandcamp_dl_rb/cli'
 require 'bandcamp_dl_rb/completions_generator'
 
