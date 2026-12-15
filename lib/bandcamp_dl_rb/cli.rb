@@ -86,7 +86,19 @@ module BandcampDlRb
     private
 
     def valid_options?(options)
-      valid_jobs?(options) && valid_page_size?(options) && valid_progress_interval?(options) && valid_mode?(options)
+      valid_jobs?(options) && valid_page_size?(options) && valid_progress_interval?(options) &&
+        valid_url_dates?(options) && valid_mode?(options)
+    end
+
+    # A --url names one purchase outright, so a date range alongside it is a
+    # mistake: applying it would skip the very item that was asked for.
+    def valid_url_dates?(options)
+      return true if options[:urls].empty?
+      return true unless options[:since] || options[:until_date]
+
+      @err.puts 'ERROR: --since/--until cannot be combined with --url.'
+      @err.puts(options[:parser])
+      false
     end
 
     def valid_mode?(options)
@@ -231,7 +243,9 @@ module BandcampDlRb
       BandcampDlRb.log "Fetching collection for #{options[:username]}..."
       all_items = client.get_collection(
         options[:username],
-        include_hidden: options[:include_hidden]
+        include_hidden: options[:include_hidden],
+        since: options[:since],
+        until_date: options[:until_date]
       )
       if all_items.empty?
         BandcampDlRb.log "\nNo items found in collection. Check your username and ensure you're logged in."
