@@ -376,8 +376,48 @@ If nothing is available, the album is reported as *Unavailable* and skipped.
 ## Re-runs & state
 
 The script writes `.bandcamp-sync.json` into your library directory after each
-run, recording the sync timestamp, username, and the item IDs it saw. New
-purchases are detected and downloaded on the next run.
+run (except `--dry-run`), recording what happened to each item it attempted.
+It is a record for you and your scripts; the script itself never uses it to
+decide what to download.
+
+```json
+{
+  "last_sync": "2026-12-14T09:30:00+00:00",
+  "username": "yourname",
+  "item_count": 1,
+  "item_ids": ["a100"],
+  "items": {
+    "a100": { "result": "downloaded", "at": "2026-12-14T09:30:00+00:00" },
+    "t200": { "result": "failed", "at": "2026-12-14T09:30:00+00:00" }
+  },
+  "last_full_sync": {
+    "at": "2026-12-14T09:30:00+00:00",
+    "username": "yourname",
+    "include_hidden": false,
+    "item_count": 2
+  }
+}
+```
+
+| Field            | Meaning |
+|------------------|---------|
+| `last_sync`      | When the file was last updated, by any run |
+| `username`       | The username of that run |
+| `item_count`     | Number of IDs in `item_ids` |
+| `item_ids`       | IDs of the items in your library: added when an item is downloaded or skipped, removed when a later attempt fails or finds nothing to download |
+| `items`          | Keyed by item ID, as accepted by `--items`. Each run updates only the items it attempted and keeps the rest |
+| `result`         | Latest outcome: `downloaded`, `skipped` (files were already there), `failed`, or `unavailable` (no download offered) |
+| `at`             | When that outcome was recorded |
+| `last_full_sync` | The latest run over the whole collection, whether or not every item succeeded. Runs narrowed by `--url`, `--items`, `--filter`, `--since` or `--until` leave it alone. Absent until there has been a full run |
+
+A file written by 1.5.1 or earlier is merged into. Its `item_ids` listed every
+item attempted, so an ID with no entry in `items` has not been confirmed; the
+next run that attempts it corrects that.
+
+The file is replaced atomically, so an interrupted write leaves the previous
+one in place. A file that cannot be understood is renamed with a `.corrupt`
+suffix (replacing any earlier one) and a new one is started. If the file cannot
+be read or written, the run says so and carries on.
 
 To keep that file out of your library — useful when the library is a scanned or
 synced mount — point it elsewhere:

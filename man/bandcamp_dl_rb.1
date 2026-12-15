@@ -1,4 +1,4 @@
-.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.1" "User Commands"
+.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.2" "User Commands"
 .SH NAME
 bandcamp_dl_rb \- download your Bandcamp purchases into a Plex-friendly
 music library
@@ -263,10 +263,41 @@ bandcamp_dl_rb -l ~/Music/Bandcamp --cookie-file /path/to/cookies.txt yourname
 .SH FILES
 .TP
 .I ~/Music/Bandcamp/.bandcamp-sync.json
-State file written after each run. Records the sync timestamp, username, and
-the set of item IDs seen. Albums are skipped on re-runs based on the files
-already present in the library, not by reading this file. Override the path
-with \fB\-\-state-file\fR, or suppress the file with \fB\-\-no-state-file\fR.
+State file, JSON, updated after each run except \fB\-\-dry-run\fR.
+.B last_sync
+and
+.B username
+describe the run that last updated it.
+.B item_ids
+lists the items in the library and
+.B item_count
+counts them.
+.B items
+maps each item ID to its latest
+.BR result
+.RB ( downloaded ,
+.BR skipped ,
+.BR failed
+or
+.BR unavailable )
+and the time
+.B at
+which it was recorded; a run updates only the items it attempted.
+.B last_full_sync
+describes the latest run over the whole collection (time, username, whether
+hidden items were included, and item count), and is left alone by runs narrowed
+with \fB\-\-url\fR, \fB\-\-items\fR, \fB\-\-filter\fR, \fB\-\-since\fR or
+\fB\-\-until\fR.
+A file from release 1.5.1 or earlier is merged into; an ID it listed that has no
+entry in
+.B items
+has not been confirmed.
+A file that cannot be understood is renamed with a
+.I .corrupt
+suffix and a new one is started.
+Albums are skipped on re-runs based on the files already present in the
+library, not by reading this file. Override the path with
+\fB\-\-state-file\fR, or suppress the file with \fB\-\-no-state-file\fR.
 .SH EXIT STATUS
 .TP
 .B 0
