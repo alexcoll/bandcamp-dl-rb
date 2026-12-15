@@ -331,6 +331,77 @@ module BandcampDlRb
     singleton_class.alias_method(:default_cache_dir, :default_temp_base)
     singleton_class.alias_method(:default_cache_base, :default_temp_base)
 
+    # Matches directories created by Dir.mktmpdir('bc', ...):
+    # "bc" + YYYYMMDD + "-" + pid + "-" + random suffix.
+    PARTIAL_DIR_PATTERN = /\Abc\d{8}-\d+-[a-z0-9]+\z/
+    PARTIAL_DIR_MAX_AGE = 24 * 60 * 60
+
+    # Removes stale partial-download directories left by interrupted runs.
+    # Only directories this tool creates (see PARTIAL_DIR_PATTERN) inside
+    # +base+ (default: the cache dir) are touched, and only when older than
+    # +max_age+ seconds so a concurrently running instance is left alone.
+    # Cleanup is best effort: filesystem errors are logged, never raised, so
+    # they cannot stop a run. Logs a one-line summary when anything was
+    # removed. Returns false if the base could not be read.
+    def self.cleanup_old_partial_downloads(base = nil, max_age: PARTIAL_DIR_MAX_AGE)
+      base = default_temp_base if base.to_s.empty?
+      return true unless File.directory?(base)
+
+      cutoff = Time.now - max_age
+      stale = Dir.children(base).map { |name| File.join(base, name) }
+                 .select { |path| stale_partial_dir?(File.basename(path), path, cutoff) }
+      log_partial_cleanup(base, remove_partial_dirs(stale))
+      true
+    rescue SystemCallError => e
+      BandcampDlRb.log "Could not clean up partial downloads in #{base}: #{e.message}"
+      false
+    end
+
+    # Removes each directory and returns [count removed, bytes freed]. A
+    # directory that survives rm_rf (it swallows errors) is not counted.
+    def self.remove_partial_dirs(paths)
+      paths.each_with_object([0, 0]) do |path, totals|
+        size = dir_size(path)
+        FileUtils.rm_rf(path)
+        next if File.exist?(path)
+
+        totals[0] += 1
+        totals[1] += size
+      end
+    end
+    private_class_method :remove_partial_dirs
+
+    def self.log_partial_cleanup(base, (count, bytes))
+      return if count.zero?
+
+      noun = count == 1 ? 'download' : 'downloads'
+      BandcampDlRb.log "Removed #{count} stale partial #{noun} (#{Utils.human_size(bytes)}) from #{base}"
+    end
+    private_class_method :log_partial_cleanup
+
+    # Total size of the regular files under +path+; best effort, since this
+    # only feeds a log line.
+    def self.dir_size(path)
+      Dir.glob('**/*', File::FNM_DOTMATCH, base: path).sum do |rel|
+        stat = File.lstat(File.join(path, rel))
+        stat.file? ? stat.size : 0
+      rescue SystemCallError
+        0
+      end
+    end
+    private_class_method :dir_size
+
+    def self.stale_partial_dir?(name, path, cutoff)
+      PARTIAL_DIR_PATTERN.match?(name) &&
+        File.directory?(path) && !File.symlink?(path) &&
+        File.mtime(path) <= cutoff
+    rescue SystemCallError
+      # The entry vanished or became unreadable mid-scan (e.g. a concurrent
+      # run finished with it); skip it.
+      false
+    end
+    private_class_method :stale_partial_dir?
+
     def self.download_to_temp(client, download, tmp_dir, label: nil)
       FileUtils.mkdir_p(tmp_dir)
       ext = BandcampDlRb::FORMAT_MAP[download[:format]] || '.zip'
