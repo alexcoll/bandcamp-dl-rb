@@ -1,4 +1,4 @@
-.TH BANDCAMP_DL_RB 1 "2026-12-19" "bandcamp-dl-rb 1.6.7" "User Commands"
+.TH BANDCAMP_DL_RB 1 "2026-12-22" "bandcamp-dl-rb 1.6.8" "User Commands"
 .SH NAME
 bandcamp_dl_rb \- download your Bandcamp purchases into a Plex-friendly
 music library
@@ -281,6 +281,9 @@ State file written after each run. Records the sync timestamp, username, and
 the set of item IDs seen. Albums are skipped on re-runs based on the files
 already present in the library, not by reading this file. Override the path
 with \fB\-\-state-file\fR, or suppress the file with \fB\-\-no-state-file\fR.
+A download that fails does not stop the run, unless the disk is full, over quota
+or read-only; a run stopped that way prints its summary but does not write the
+state file.
 .SH EXIT STATUS
 .TP
 .B 0

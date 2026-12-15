@@ -346,6 +346,11 @@ times after short, growing waits, but nothing limits the overall request rate,
 so lower `N` if you see download errors. Running the same command again picks
 up albums whose download failed.
 
+A download that fails does not stop the run, whatever `--jobs` is. The
+exception is a full disk, an exhausted quota or a read-only filesystem: no
+further downloads are started, the summary is printed with a count of the items
+not attempted, and the state file is not written.
+
 ### Cover art & album info
 
 Each downloaded album gets a `cover.jpg` (from Bandcamp's CDN, via the
