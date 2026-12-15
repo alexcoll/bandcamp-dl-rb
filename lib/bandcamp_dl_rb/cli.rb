@@ -79,6 +79,7 @@ module BandcampDlRb
       parser = build_parser(options)
       parser.parse!(argv)
       options[:username] = argv.shift unless argv.empty?
+      options[:extra_args] = argv.dup
       options[:parser] = parser
       options
     end
@@ -86,7 +87,22 @@ module BandcampDlRb
     private
 
     def valid_options?(options)
-      valid_jobs?(options) && valid_page_size?(options) && valid_progress_interval?(options) && valid_mode?(options)
+      valid_arguments?(options) && valid_jobs?(options) && valid_page_size?(options) &&
+        valid_progress_interval?(options) && valid_mode?(options)
+    end
+
+    # The username is the only positional argument; anything after it is a
+    # mistake, such as a second username or a stray option value.
+    def valid_arguments?(options)
+      return true if options[:extra_args].empty?
+
+      report_argument_error("unexpected argument(s): #{options[:extra_args].join(' ')}", options)
+      false
+    end
+
+    def report_argument_error(message, options)
+      @err.puts "ERROR: #{message}"
+      @err.puts(options[:parser])
     end
 
     def valid_mode?(options)
