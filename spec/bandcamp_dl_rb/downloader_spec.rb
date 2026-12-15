@@ -63,8 +63,6 @@ end
 RSpec.describe BandcampDlRb::Downloader do
   let(:client) { BandcampDlRb::Client.new('ident') }
 
-  let!(:bc_temp_dirs_before) { Dir.glob(File.join(described_class.default_temp_base, 'bc*')) }
-
   include RawZipFixture
 
   describe 'the raw-encoding zip fixture' do
@@ -387,7 +385,7 @@ RSpec.describe BandcampDlRb::Downloader do
 
       it 'leaves no bc temp dir behind' do
         outcome
-        expect(Dir.glob(File.join(described_class.default_temp_base, 'bc*'))).to eq(bc_temp_dirs_before)
+        expect(Dir.glob(File.join(described_class.default_temp_base, 'bc*'))).to be_empty
       end
 
       context 'with unzip disabled' do
@@ -513,7 +511,7 @@ RSpec.describe BandcampDlRb::Downloader do
 
       it 'leaves no bc temp dir behind' do
         outcome
-        expect(Dir.glob(File.join(described_class.default_temp_base, 'bc*'))).to eq(bc_temp_dirs_before)
+        expect(Dir.glob(File.join(described_class.default_temp_base, 'bc*'))).to be_empty
       end
     end
 
@@ -934,7 +932,10 @@ RSpec.describe BandcampDlRb::Downloader do
     context 'when the download raises' do
       let(:download_info) { { art_id: 12_345 } }
 
-      before { stub_request(:get, cover_url).to_raise(StandardError) }
+      before do
+        stub_request(:get, cover_url).to_raise(StandardError)
+        allow(described_class).to receive(:sleep)
+      end
 
       it 'swallows the error' do
         expect { saved }.not_to raise_error
