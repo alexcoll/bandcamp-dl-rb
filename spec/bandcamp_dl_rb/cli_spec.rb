@@ -700,6 +700,127 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
+    context 'when a download raises in serial mode' do
+      let(:attempted) { [] }
+      let(:output) { run_cli(['--library', dest, '--jobs', '1', 'testuser'])[:output] }
+
+      before do
+        allow(BandcampDlRb::Downloader).to receive(:download_album) do |_client, item, *_args, **_kwargs|
+          attempted << item_key(item)
+          raise Errno::EACCES, 'Kid A' if attempted.one?
+
+          :downloaded
+        end
+      end
+
+      it 'carries on with the remaining items' do
+        output
+        expect(attempted).to eq(%w[a100 a200 t300])
+      end
+
+      it 'names the item and the error' do
+        expect(output).to include('Error downloading Radiohead - Kid A: Permission denied - Kid A')
+      end
+
+      it 'counts the item as failed and the others as downloaded' do
+        expect(output).to include('Downloaded:  2', 'Failed:      1')
+      end
+
+      it 'still writes the state file' do
+        output
+        expect(File.exist?(File.join(dest, '.bandcamp-sync.json'))).to be(true)
+      end
+    end
+
+    # A full disk, an exhausted quota or a read-only filesystem would fail every
+    # later item too, after downloading it for nothing.
+    context 'when a download raises a run-fatal error' do
+      let(:attempted) { Queue.new }
+      let(:state_file) { File.join(dest, '.bandcamp-sync.json') }
+      let(:output) { run_cli(['--library', dest, 'testuser'])[:output] }
+
+      def failing_downloads(error)
+        # Read the let here: a worker thread doing it would deadlock against
+        # the +output+ let the main thread is in the middle of evaluating.
+        seen = attempted
+        allow(BandcampDlRb::Downloader).to receive(:download_album) do |_client, item, *_args, **_kwargs|
+          seen << item_key(item)
+          raise error
+        end
+      end
+
+      [Errno::ENOSPC, Errno::EDQUOT, Errno::EROFS].each do |error|
+        it "stops after the first item on #{error}" do
+          failing_downloads(error)
+          output
+          expect(attempted.size).to eq(1)
+        end
+      end
+
+      it 'still prints the summary' do
+        failing_downloads(Errno::ENOSPC)
+        expect(output).to include('--- Summary ---', 'Failed:      1')
+      end
+
+      it 'says why it stopped and how many items were left' do
+        failing_downloads(Errno::ENOSPC)
+        expect(output).to include('Stopping the run: No space left on device', '2 item(s) not attempted')
+      end
+
+      it 'does not record the cut-short run as a sync' do
+        failing_downloads(Errno::ENOSPC)
+        output
+        expect(File.exist?(state_file)).to be(false)
+      end
+
+      it 'leaves an earlier state file alone' do
+        File.write(state_file, 'earlier')
+        failing_downloads(Errno::ENOSPC)
+        output
+        expect(File.read(state_file)).to eq('earlier')
+      end
+
+      it 'stops when the error comes up through the real downloader' do
+        allow(FileUtils).to receive(:mkdir_p).and_call_original
+        allow(FileUtils).to receive(:mkdir_p).with(File.join(dest, 'Radiohead', 'Kid A')).and_raise(Errno::ENOSPC)
+        expect(output).to include('Failed:      1', '2 item(s) not attempted')
+      end
+
+      context 'with --jobs 2' do
+        let(:output) { run_cli(['--library', dest, '--jobs', '2', 'testuser'])[:output] }
+
+        it 'does not start every item' do
+          failing_downloads(Errno::ENOSPC)
+          output
+          expect(attempted.size).to be < 3
+        end
+
+        it 'still prints the summary' do
+          failing_downloads(Errno::ENOSPC)
+          expect(output).to include('--- Summary ---', 'not attempted')
+        end
+
+        # a100 fails only once a200 has started, and a200 is held until the
+        # worker that failed has exited.
+        def fail_first_while_second_is_in_flight
+          started = Queue.new
+          failing = Queue.new
+          allow(BandcampDlRb::Downloader).to receive(:download_album) do |_client, item, *_args, **_kwargs|
+            case item_key(item)
+            when 'a100' then started.pop && (failing << Thread.current) && raise(Errno::ENOSPC)
+            when 'a200' then (started << true) && failing.pop.join
+            end
+            :downloaded
+          end
+        end
+
+        it 'lets a download already in flight finish and counts it' do
+          fail_first_while_second_is_in_flight
+          expect(output).to include('Downloaded:  1', 'Failed:      1', '1 item(s) not attempted')
+        end
+      end
+    end
+
     context 'with --dry-run' do
       let(:downloads_page) do
         pagedata_page(
