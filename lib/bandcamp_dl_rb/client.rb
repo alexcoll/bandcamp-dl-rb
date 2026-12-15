@@ -203,10 +203,10 @@ module BandcampDlRb
 
         incorporate_paged_response(items, resp)
         pages += 1
-        break if last_page?(resp, last_token)
-
-        last_token = resp['last_token']
+        # A finished walk clears the cursor, which tells it apart from a capped one.
+        last_token = last_page?(resp, last_token) ? nil : resp['last_token']
       end
+      warn_page_cap(fetcher) if last_token && pages >= MAX_PAGES
       BandcampDlRb.log_verbose "  Fetched #{pages} page(s) of #{fetcher_label(fetcher)} items"
       items
     end
@@ -216,6 +216,11 @@ module BandcampDlRb
       return true unless resp['more_available']
 
       resp['items'].nil? || resp['items'].empty? || resp['last_token'].nil? || resp['last_token'] == previous_token
+    end
+
+    def warn_page_cap(fetcher)
+      log "  WARNING: stopped fetching #{fetcher_label(fetcher)} items at the #{MAX_PAGES}-page limit " \
+          'while Bandcamp still reports more; the results are incomplete.'
     end
 
     def fetcher_label(fetcher)
