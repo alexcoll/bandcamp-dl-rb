@@ -1,4 +1,4 @@
-.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.1" "User Commands"
+.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.2" "User Commands"
 .SH NAME
 bandcamp_dl_rb \- download your Bandcamp purchases into a Plex-friendly
 music library
@@ -261,6 +261,14 @@ bandcamp_dl_rb -l ~/Music/Bandcamp --cookie-file /path/to/cookies.txt yourname
 .RE
 .fi
 .SH FILES
+.TP
+.IR Artist / Album /.bandcamp\-item.json
+Records which release the album folder holds. A different release with the same
+artist and title is downloaded into a folder of its own, named
+.I "Album [ID]"
+after its Bandcamp ID, instead of being skipped. Folders without this file,
+such as those downloaded by versions before 1.5.2, count as already downloaded
+when they hold audio.
 .TP
 .I ~/Music/Bandcamp/.bandcamp-sync.json
 State file written after each run. Records the sync timestamp, username, and
