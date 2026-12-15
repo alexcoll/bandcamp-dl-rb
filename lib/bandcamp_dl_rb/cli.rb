@@ -92,13 +92,13 @@ module BandcampDlRb
     def valid_mode?(options)
       return true if valid_requirements?(options)
 
+      @err.puts 'ERROR: a Bandcamp username is required.' if options[:library]
       @err.puts(options[:parser])
       false
     end
 
     def valid_requirements?(options)
       return false unless options[:library]
-      return true if options[:urls].any?
 
       !options[:username].nil?
     end
@@ -271,11 +271,6 @@ module BandcampDlRb
 
     def resolve_item_from_tralbum(client, tralbum, options)
       username = options[:username]
-      unless username
-        BandcampDlRb.log '  Username required to look up download URL (pass as positional arg)'
-        return nil
-      end
-
       BandcampDlRb.log '  Searching collection for this item...'
       client.find_item_in_collection(cached_collection(client, username, options), tralbum)
     end
@@ -359,7 +354,9 @@ module BandcampDlRb
           options[:state_file] = false
         end
         opts.on('--dry-run', 'Show what would be downloaded without downloading') { options[:dry_run] = true }
-        opts.on('--url URL', 'Download a specific album/track by Bandcamp URL (repeatable)') { |v| options[:urls] << v }
+        opts.on('--url URL', 'Download a specific album/track by Bandcamp URL (repeatable, requires username)') do |v|
+          options[:urls] << v
+        end
         opts.on('-j', '--jobs N', Integer,
                 "Download up to N albums in parallel (1-#{MAX_JOBS}, default: 1)") do |v|
           options[:jobs] = v

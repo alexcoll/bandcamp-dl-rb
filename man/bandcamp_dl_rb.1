@@ -1,4 +1,4 @@
-.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.1" "User Commands"
+.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.2" "User Commands"
 .SH NAME
 bandcamp_dl_rb \- download your Bandcamp purchases into a Plex-friendly
 music library
@@ -7,7 +7,7 @@ music library
 [\fIoptions\fR] \fIbandcamp-username\fR
 .br
 .B bandcamp_dl_rb
-[\fIoptions\fR] \fB\-\-url\fR \fIurl\fR ...
+[\fIoptions\fR] \fB\-\-url\fR \fIurl\fR ... \fIbandcamp-username\fR
 .br
 .B bandcamp_dl_rb
 \fB\-h\fR | \fB\-\-help\fR
@@ -92,7 +92,8 @@ ladder described in
 .SS What to download
 .TP
 .BI \-\-url " URL"
-Download a specific album or track by its Bandcamp page URL. Repeatable. The
+Download a specific album or track by its Bandcamp page URL. Repeatable.
+Requires the username argument. The
 script finds the item in your collection and reports it as not found (and
 moves on) if it is not owned by your account.
 .TP

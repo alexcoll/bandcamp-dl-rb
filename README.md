@@ -261,7 +261,8 @@ track by URL, or specific items from your collection by ID.
 ### By URL with `--url`
 
 Pass the album/track page URL (repeatable). The script finds that item in
-your collection so it can use your download access:
+your collection so it can use your download access, so your Bandcamp username
+is required here too:
 
 ```bash
 # A single album
