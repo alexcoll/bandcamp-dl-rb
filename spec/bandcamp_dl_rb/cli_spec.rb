@@ -597,109 +597,6 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
-    context 'when running in filter mode' do
-      it 'downloads only the matching items' do
-        downloaded = recording_downloader
-        run_cli(['--library', dest, '--filter', 'radiohead', 'testuser'])
-        expect(downloaded.map { |d| d[:key] }).to contain_exactly('a100', 'a200')
-      end
-
-      # A filter matching nothing exits 1 -- already covered by the items-mode
-      # example above. Only the malformed-regex path is unique here.
-      it 'exits with 1 on an invalid regex' do
-        recording_downloader
-        expect(run_cli(['--library', dest, '--filter', '[', 'testuser'])[:exit_code]).to eq(1)
-      end
-    end
-
-    context 'with no mode flags' do
-      let(:downloaded) { Queue.new }
-
-      before do
-        allow(BandcampDlRb::Downloader).to receive(:download_album) do |_client, item, *_a, **_kw|
-          downloaded << "#{item['sale_item_type']}#{item['sale_item_id']}"
-          :downloaded
-        end
-      end
-
-      it 'downloads the whole collection serially' do
-        downloaded = recording_downloader
-        run_cli(['--library', dest, 'testuser'])
-        expect(downloaded.length).to eq(3)
-      end
-
-      it 'reports the download count' do
-        recording_downloader
-        expect(run_cli(['--library', dest, 'testuser'])[:output]).to include('Downloaded:  3')
-      end
-
-      it 'records the synced item ids' do
-        recording_downloader
-        run_cli(['--library', dest, 'testuser'])
-        state = JSON.parse(File.read(File.join(dest, '.bandcamp-sync.json')))
-        expect(state['item_ids']).to contain_exactly('a100', 'a200', 't300')
-      end
-
-      context 'with --state-file' do
-        let(:custom) { File.join(dest, 'state', 'custom.json') }
-
-        before do
-          recording_downloader
-          run_cli(['--library', dest, '--state-file', custom, 'testuser'])
-        end
-
-        it 'writes the state file to the given path' do
-          expect(File.exist?(custom)).to be(true)
-        end
-
-        # The library root is the only directory #run creates, so an explicit
-        # path elsewhere would raise ENOENT without this.
-        it 'creates a missing parent directory' do
-          expect(File.directory?(File.dirname(custom))).to be(true)
-        end
-
-        it 'records the synced item ids there' do
-          expect(JSON.parse(File.read(custom))['item_ids']).to contain_exactly('a100', 'a200', 't300')
-        end
-
-        it 'leaves the default location alone' do
-          expect(File.exist?(File.join(dest, '.bandcamp-sync.json'))).to be(false)
-        end
-      end
-
-      context 'with --no-state-file' do
-        # No recording_downloader here: the outer before already records into
-        # +downloaded+, and re-stubbing would shadow that Queue.
-        before { run_cli(['--library', dest, '--no-state-file', 'testuser']) }
-
-        it 'writes no state file in the library' do
-          expect(File.exist?(File.join(dest, '.bandcamp-sync.json'))).to be(false)
-        end
-
-        # The flag suppresses bookkeeping, not the downloads themselves.
-        it 'still downloads everything' do
-          expect(downloaded.size).to eq(3)
-        end
-      end
-
-      it 'downloads in parallel with --jobs' do
-        run_cli(['--library', dest, '--jobs', '2', 'testuser'])
-        expect(downloaded.size).to eq(3)
-      end
-
-      context 'when the collection is empty' do
-        let(:collection_page) { pagedata_page(collection_blob([])) }
-
-        it 'exits with 1' do
-          expect(run_cli(['--library', dest, 'testuser'])[:exit_code]).to eq(1)
-        end
-
-        it 'says nothing was found' do
-          expect(run_cli(['--library', dest, 'testuser'])[:output]).to include('No downloadable items found')
-        end
-      end
-    end
-
     context 'when a download raises in serial mode' do
       let(:attempted) { [] }
       let(:output) { run_cli(['--library', dest, '--jobs', '1', 'testuser'])[:output] }
@@ -817,6 +714,109 @@ RSpec.describe BandcampDlRb::CLI do
         it 'lets a download already in flight finish and counts it' do
           fail_first_while_second_is_in_flight
           expect(output).to include('Downloaded:  1', 'Failed:      1', '1 item(s) not attempted')
+        end
+      end
+    end
+
+    context 'when running in filter mode' do
+      it 'downloads only the matching items' do
+        downloaded = recording_downloader
+        run_cli(['--library', dest, '--filter', 'radiohead', 'testuser'])
+        expect(downloaded.map { |d| d[:key] }).to contain_exactly('a100', 'a200')
+      end
+
+      # A filter matching nothing exits 1 -- already covered by the items-mode
+      # example above. Only the malformed-regex path is unique here.
+      it 'exits with 1 on an invalid regex' do
+        recording_downloader
+        expect(run_cli(['--library', dest, '--filter', '[', 'testuser'])[:exit_code]).to eq(1)
+      end
+    end
+
+    context 'with no mode flags' do
+      let(:downloaded) { Queue.new }
+
+      before do
+        allow(BandcampDlRb::Downloader).to receive(:download_album) do |_client, item, *_a, **_kw|
+          downloaded << "#{item['sale_item_type']}#{item['sale_item_id']}"
+          :downloaded
+        end
+      end
+
+      it 'downloads the whole collection serially' do
+        downloaded = recording_downloader
+        run_cli(['--library', dest, 'testuser'])
+        expect(downloaded.length).to eq(3)
+      end
+
+      it 'reports the download count' do
+        recording_downloader
+        expect(run_cli(['--library', dest, 'testuser'])[:output]).to include('Downloaded:  3')
+      end
+
+      it 'records the synced item ids' do
+        recording_downloader
+        run_cli(['--library', dest, 'testuser'])
+        state = JSON.parse(File.read(File.join(dest, '.bandcamp-sync.json')))
+        expect(state['item_ids']).to contain_exactly('a100', 'a200', 't300')
+      end
+
+      context 'with --state-file' do
+        let(:custom) { File.join(dest, 'state', 'custom.json') }
+
+        before do
+          recording_downloader
+          run_cli(['--library', dest, '--state-file', custom, 'testuser'])
+        end
+
+        it 'writes the state file to the given path' do
+          expect(File.exist?(custom)).to be(true)
+        end
+
+        # The library root is the only directory #run creates, so an explicit
+        # path elsewhere would raise ENOENT without this.
+        it 'creates a missing parent directory' do
+          expect(File.directory?(File.dirname(custom))).to be(true)
+        end
+
+        it 'records the synced item ids there' do
+          expect(JSON.parse(File.read(custom))['item_ids']).to contain_exactly('a100', 'a200', 't300')
+        end
+
+        it 'leaves the default location alone' do
+          expect(File.exist?(File.join(dest, '.bandcamp-sync.json'))).to be(false)
+        end
+      end
+
+      context 'with --no-state-file' do
+        # No recording_downloader here: the outer before already records into
+        # +downloaded+, and re-stubbing would shadow that Queue.
+        before { run_cli(['--library', dest, '--no-state-file', 'testuser']) }
+
+        it 'writes no state file in the library' do
+          expect(File.exist?(File.join(dest, '.bandcamp-sync.json'))).to be(false)
+        end
+
+        # The flag suppresses bookkeeping, not the downloads themselves.
+        it 'still downloads everything' do
+          expect(downloaded.size).to eq(3)
+        end
+      end
+
+      it 'downloads in parallel with --jobs' do
+        run_cli(['--library', dest, '--jobs', '2', 'testuser'])
+        expect(downloaded.size).to eq(3)
+      end
+
+      context 'when the collection is empty' do
+        let(:collection_page) { pagedata_page(collection_blob([])) }
+
+        it 'exits with 1' do
+          expect(run_cli(['--library', dest, 'testuser'])[:exit_code]).to eq(1)
+        end
+
+        it 'says nothing was found' do
+          expect(run_cli(['--library', dest, 'testuser'])[:output]).to include('No downloadable items found')
         end
       end
     end
