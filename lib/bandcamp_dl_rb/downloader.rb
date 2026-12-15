@@ -9,6 +9,7 @@ module BandcampDlRb
     COVER_EXTENSIONS = /\.(jpe?g|png)$/i
     COVER_CDN = 'https://f4.bcbits.com/img/a%s_10.jpg'
     WRITE_BUFFER_SIZE = 1024 * 1024
+    MAX_REDIRECTS = 5
 
     def self.download_file(client, url, dest_path, max_retries: 3, progress: nil)
       progress ||= Progress::Null.new
@@ -17,14 +18,12 @@ module BandcampDlRb
         # otherwise a second attempt would report a byte count that is the sum
         # of both attempts and could exceed the total.
         progress.reset
-        result = stream_download(client, url, dest_path, progress: progress)
-
-        return true if result == true
-
-        if result.is_a?(String)
-          url = result
-          next
+        # Redirects are followed within the attempt, and every attempt starts
+        # over from +url+: a redirect target is often a short-lived signed link.
+        result = follow_redirects(url, MAX_REDIRECTS) do |hop|
+          stream_download(client, hop, dest_path, progress: progress)
         end
+        return true if result == true
 
         BandcampDlRb.log_verbose "    Download error on attempt #{attempt + 1}"
         sleep(2**attempt)
@@ -32,16 +31,39 @@ module BandcampDlRb
       false
     end
 
+    # Yields +url+, then each redirect target the block returns, following at
+    # most +max_redirects+ of them. The first non-String the block returns is
+    # the result; nil once the budget is spent.
+    def self.follow_redirects(url, max_redirects)
+      (max_redirects + 1).times do
+        result = yield url
+        return result unless result.is_a?(String)
+
+        url = result
+      end
+      BandcampDlRb.log_verbose '    Too many redirects'
+      nil
+    end
+
+    # A Location header may be relative to the URL that sent it. Returns nil
+    # when it cannot be parsed.
+    def self.redirect_target(url, resp)
+      URI.join(url, resp['location']).to_s
+    rescue StandardError => e
+      BandcampDlRb.log_verbose "    Bad redirect: #{e.message}"
+      nil
+    end
+
     # Streams a download to +dest_path+ without buffering the body in memory.
-    # Returns +true+ on success, the redirect location when the server replies
-    # with a redirect, or +nil+ on failure.
+    # Returns +true+ on success, the absolute redirect target when the server
+    # replies with a redirect, or +nil+ on failure.
     def self.stream_download(client, url, dest_path, progress: nil)
       progress ||= Progress::Null.new
       uri = URI.parse(url)
       outcome = nil
       Net::HTTP.start(uri.hostname, uri.port, use_ssl: true, read_timeout: 120) do |http|
         http.request(download_request(client, uri)) do |resp|
-          outcome = download_outcome(resp, dest_path, progress)
+          outcome = download_outcome(resp, uri, dest_path, progress)
         end
       end
       outcome
@@ -57,8 +79,8 @@ module BandcampDlRb
       req
     end
 
-    def self.download_outcome(resp, dest_path, progress)
-      return resp['location'] if redirect_to?(resp)
+    def self.download_outcome(resp, uri, dest_path, progress)
+      return redirect_target(uri, resp) if redirect_to?(resp)
       return write_stream(resp, dest_path, progress) if success_response?(resp)
 
       nil
@@ -93,17 +115,17 @@ module BandcampDlRb
     # Content-Range header. Some download servers reject HEAD requests, so a
     # ranged GET is used instead. Returns nil when the size cannot be
     # determined.
-    def self.download_size(client, url, max_redirects: 5)
-      max_redirects.times do
-        resp = perform_size_check(client, url)
-        return nil unless resp
-
-        return total_from_content_range(resp) if partial_content?(resp)
-        return resp['content-length']&.to_i if success_response?(resp)
-        return nil unless redirect_to?(resp)
-
-        url = resp['location']
+    def self.download_size(client, url, max_redirects: MAX_REDIRECTS)
+      follow_redirects(url, max_redirects) do |hop|
+        size_check_outcome(hop, perform_size_check(client, hop))
       end
+    end
+
+    def self.size_check_outcome(url, resp)
+      return total_from_content_range(resp) if partial_content?(resp)
+      return resp['content-length']&.to_i if success_response?(resp)
+      return redirect_target(url, resp) if redirect_to?(resp)
+
       nil
     end
 
