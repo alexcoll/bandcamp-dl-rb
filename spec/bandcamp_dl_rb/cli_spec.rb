@@ -235,6 +235,14 @@ RSpec.describe BandcampDlRb::CLI do
     end
   end
 
+  describe '.option_parser' do
+    let(:help) { described_class.option_parser.to_s }
+
+    it 'limits only Safari cookie reading to macOS' do
+      expect(help).to include('Firefox or Safari automatically (Safari: macOS only).')
+    end
+  end
+
   describe '.run' do
     subject(:exit_code) { described_class.run(args, out: out, err: err) }
 

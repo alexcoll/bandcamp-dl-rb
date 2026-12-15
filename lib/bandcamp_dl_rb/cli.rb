@@ -317,7 +317,8 @@ module BandcampDlRb
         opts.separator 'Provide a username to sync your collection, or --url/--items for specific items.'
         opts.separator ''
         opts.separator 'Authentication:'
-        opts.separator '  The script reads your identity cookie from Firefox or Safari automatically (macOS).'
+        opts.separator '  The script reads your identity cookie from Firefox or Safari automatically ' \
+                       '(Safari: macOS only).'
         opts.separator '  If that fails, export your cookies from your browser and use --cookie-file.'
         opts.separator '  Or provide the raw identity cookie value with --cookie-file.'
         opts.separator ''

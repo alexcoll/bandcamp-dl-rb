@@ -10,7 +10,7 @@ library.
 - FLAC by default, with automatic fallback through a quality ladder
 - Outputs to a clean `Artist/Album/track` layout
 - Sync your whole collection, or download specific albums via **URL** or by **item ID**
-- Fast re-runs via a small local state file
+- Fast re-runs: albums already in your library are skipped
 - Cross-platform: macOS and Linux
   - Windows support via WSL. Untested in native windows
 
@@ -29,8 +29,8 @@ library.
        <Album Name>/
          track.flac
    ```
-5. Writes a `.bandcamp-sync.json` state file so subsequent runs skip
-   already-downloaded albums.
+5. Skips albums whose audio files are already in the library, and writes a
+   `.bandcamp-sync.json` record after each run.
 6. Saves **cover art** (`cover.jpg`, fetched from Bandcamp's CDN) and a small
    **`album.json`** sidecar (release date, label, credits, tracklist) next to
    each album's audio.
@@ -222,6 +222,7 @@ Downloads your Bandcamp purchases and organizes them into a music library.
 | `--no-state-file`            | Do not write a sync state file at all |
 | `--dry-run`                  | List what would be downloaded without downloading                |
 | `--no-progress`              | Do not draw progress bars for in-flight downloads               |
+| `--progress-interval SECONDS` | Repaint progress bars at most once every `SECONDS` seconds (default: `1.0`) |
 | `-V, --version`              | Show the version and exit                                        |
 | `-v, --verbose`              | Verbose output                                                   |
 | `-h, --help`                 | Show help                                                        |
@@ -295,7 +296,8 @@ bandcamp_dl_rb -l ~/Music/Bandcamp --items a100,a200 yourname
 
 Downloading by item ID requires your Bandcamp username as the positional
 argument. Item IDs are the `sale_item_type` + `sale_item_id` pair Bandcamp
-uses internally (`a` = album, `t` = track).
+uses internally (`a` = album, `t` = track, `p` = package or physical
+purchase).
 
 ### By regex with `--filter`
 
@@ -320,13 +322,15 @@ Large collections download one album at a time by default. Pass `-j N` to
 download up to `N` albums concurrently (`1`-`16`):
 
 ```bash
-bandcamp_dl_rb -l ~/Music/Bandcamp -j 16 yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp -j 4 yourname
 ```
 
 Downloads stream straight to disk, so parallelism isn't limited by RAM —
-bandwidth and Bandcamp's own throttling are the practical limits. Start with
-a modest `N` and raise it until you see download errors; stalled workers are
-retried with exponential backoff, which rate-limits automatically.
+bandwidth and Bandcamp's own throttling are the practical limits. Keep `N`
+small, because Bandcamp throttles. A failed transfer is retried a couple of
+times after short, growing waits, but nothing limits the overall request rate,
+so lower `N` if you see download errors. Running the same command again picks
+up albums whose download failed.
 
 ### Cover art & album info
 
@@ -348,7 +352,8 @@ bandcamp_dl_rb --library ~/Music/Bandcamp yourname
 # Only purchases since a date, as WAV
 bandcamp_dl_rb -l ~/Music/Bandcamp --since 2025-01-01 -f wav yourname
 
-# See what would be downloaded (does not hit the network for files)
+# See what would be downloaded. No audio is saved, but each item's download
+# page is requested to find its size
 bandcamp_dl_rb -l ~/Music/Bandcamp --dry-run yourname
 
 # Include hidden items and force a full re-download
@@ -411,23 +416,25 @@ rspec
 Tab completion for the CLI flags ships with the gem in `completions/`
 (bash, zsh, and fish). The files are generated from the CLI's `OptionParser`
 via `rake completions:generate`, so they can never drift from the options the
-program actually defines. Source the file for your shell in your dotfiles, or use a
-framework that picks up completions from `gem contents bandcamp_dl_rb`:
+program actually defines. For a gem install, load the one for your shell from
+your dotfiles:
 
 ```bash
 # bash
-source "$(gem contents bandcamp_dl_rb | grep bandcamp_dl_rb.bash)"
+source "$(gem contents bandcamp-dl-rb | grep bandcamp_dl_rb.bash)"
 
-# zsh
+# zsh: the completion's directory has to be on fpath before compinit runs
+fpath=("$(dirname "$(gem contents bandcamp-dl-rb | grep /_bandcamp_dl_rb)")" $fpath)
 autoload -U compinit && compinit
-source "$(gem contents bandcamp_dl_rb | grep _bandcamp_dl_rb)"
 
 # fish
-source (gem contents bandcamp_dl_rb | grep bandcamp_dl_rb.fish)
+source (gem contents bandcamp-dl-rb | grep bandcamp_dl_rb.fish)
 ```
 
-Homebrew installs put the completions alongside the formula; for example,
-copy them into zsh's `fpath` if you don't use a completion framework.
+The Homebrew formula does not set up completions, and `gem contents` does not
+see its copy of the gem. The files are in the keg, under
+`$(brew --prefix bandcamp-dl-rb)/libexec/gems/bandcamp-dl-rb-*/completions/`;
+use them from there in place of the `gem contents` commands above.
 
 ## Manpage
 
@@ -436,7 +443,7 @@ installs it into `share/man/man1/`, so it works out of the box. For a
 plain `gem install`, view it with:
 
 ```bash
-man "$(gem contents bandcamp_dl_rb | grep bandcamp_dl_rb.1)"
+man "$(gem contents bandcamp-dl-rb | grep bandcamp_dl_rb.1)"
 ```
 
 ---
@@ -452,11 +459,15 @@ lib/bandcamp_dl_rb/cookie_extractor.rb  Cookie extraction facade
 lib/bandcamp_dl_rb/cookie_extractor/   Per-browser extractors + cookies.txt parser
 lib/bandcamp_dl_rb/client.rb        HTTP client for the Bandcamp collection API
 lib/bandcamp_dl_rb/downloader.rb    Download + unzip + Artist/Album layout logic
+lib/bandcamp_dl_rb/progress.rb      Progress bar display
+lib/bandcamp_dl_rb/progress/        State of each in-flight download's bar
 lib/bandcamp_dl_rb/utils.rb         Path sanitization helpers
+lib/bandcamp_dl_rb/completions_generator.rb  Builds completions from the CLI options
+completions/                        Generated bash, zsh, and fish completions
 man/bandcamp_dl_rb.1                Manpage (roff source)
 spec/                                 RSpec tests (one spec per class)
 Gemfile / bandcamp-dl-rb.gemspec    Dependencies / packaging
-Rakefile                              Test task (rake spec)
+Rakefile                              Tasks: spec, completions:generate
 LICENSE                               GPL-3.0
 ```
 
