@@ -7,7 +7,7 @@ music library
 [\fIoptions\fR] \fB\-u\fR \fIbandcamp-username\fR
 .br
 .B bandcamp_dl_rb
-[\fIoptions\fR] \fB\-\-url\fR \fIurl\fR ...
+[\fIoptions\fR] \fB\-\-url\fR \fIurl\fR ... \fB\-u\fR \fIbandcamp-username\fR
 .br
 .B bandcamp_dl_rb
 \fB\-h\fR | \fB\-\-help\fR
@@ -70,9 +70,9 @@ it, share it, or leave it in shell history.
 .SS Authentication
 .TP
 .BR \-u ", " \-\-username " " \fINAME\fR
-Bandcamp username whose collection to download. Required unless
-.B \-\-url
-is given. Passing the username as a bare positional argument still works but is
+Bandcamp username whose collection to download. Required, including with
+.B \-\-url.
+Passing the username as a bare positional argument still works but is
 deprecated, prints a warning, and will be removed in a future release.
 .TP
 .BR \-c ", " \-\-cookie-file " " \fIPATH\fR
@@ -101,7 +101,10 @@ ladder described in
 .SS What to download
 .TP
 .BI \-\-url " URL"
-Download a specific album or track by its Bandcamp page URL. Repeatable. The
+Download a specific album or track by its Bandcamp page URL. Repeatable.
+Requires
+.BR \-\-username .
+The
 script finds the item in your collection and reports it as not found (and
 moves on) if it is not owned by your account.
 .TP
@@ -253,7 +256,7 @@ Download specific albums or tracks by URL:
 .RS 4
 bandcamp_dl_rb -l ~/Music/Bandcamp \\
     --url https://radiohead.bandcamp.com/album/in-rainbows \\
-    --url https://aphextwin.bandcamp.com/track/windowlicker yourname
+    --url https://aphextwin.bandcamp.com/track/windowlicker \-u yourname
 .RE
 .fi
 .PP

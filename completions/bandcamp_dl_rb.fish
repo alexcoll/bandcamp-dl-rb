@@ -13,7 +13,7 @@ complete -c bandcamp_dl_rb -l temp-dir -d 'Directory for temporary download file
 complete -c bandcamp_dl_rb -l state-file -d 'Path for the sync state file (default: <library>/.bandcamp-sync.json)' -r -F
 complete -c bandcamp_dl_rb -l no-state-file -d 'Do not write a sync state file'
 complete -c bandcamp_dl_rb -l dry-run -d 'Show what would be downloaded without downloading'
-complete -c bandcamp_dl_rb -l url -d 'Download a specific album/track by Bandcamp URL (repeatable)' -r
+complete -c bandcamp_dl_rb -l url -d 'Download a specific album/track by Bandcamp URL (repeatable, requires username)' -r
 complete -c bandcamp_dl_rb -s j -l jobs -d 'Download up to N albums in parallel (1-16, default: 1)' -r
 complete -c bandcamp_dl_rb -l page-size -d 'Collection page size to request (1-500, default: 100)' -r
 complete -c bandcamp_dl_rb -l items -d 'Download specific items by ID, e.g. a100,t200 (requires -u)' -r

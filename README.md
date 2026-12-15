@@ -215,14 +215,14 @@ Downloads your Bandcamp purchases and organizes them into a music library.
 | Flag                         | Description                                                      |
 |------------------------------|------------------------------------------------------------------|
 | `-l, --library PATH`         | **(required)** library root path                            |
-| `-u, --username NAME`        | Bandcamp username whose collection to download (required unless `--url` is used) |
+| `-u, --username NAME`        | Bandcamp username whose collection to download (required) |
 | `-f, --format FORMAT`        | Download format (default: `flac`)                                |
 | `-b, --browser NAME`         | `firefox`, `safari`, or `auto` (default: `auto`, tries Firefox then Safari [Safari is macOS-only]) |
 | `-c, --cookie-file PATH`     | Path to `cookies.txt`, or a raw `identity` cookie value          |
 | `-H, --include-hidden`       | Also download items hidden in your collection                    |
 | `--since DATE`               | Only items purchased on/after `YYYY-MM-DD`                       |
 | `--until DATE`               | Only items purchased before `YYYY-MM-DD`                         |
-| `--url URL`                  | Download a specific album/track by Bandcamp URL (repeatable)     |
+| `--url URL`                  | Download a specific album/track by Bandcamp URL (repeatable, requires `-u`) |
 | `--items IDS`                | Download specific collection items by ID, e.g. `a100,t200` (requires `-u`) |
 | `--filter REGEX`             | Download only items whose artist or title matches a regex (requires `-u`)  |
 | `-j, --jobs N`               | Download up to `N` albums in parallel (1-16, default: `1`)       |
@@ -275,7 +275,8 @@ track by URL, or specific items from your collection by ID.
 ### By URL with `--url`
 
 Pass the album/track page URL (repeatable). The script finds that item in
-your collection so it can use your download access:
+your collection so it can use your download access, so your Bandcamp username
+is required here too:
 
 ```bash
 # A single album

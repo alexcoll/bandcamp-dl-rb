@@ -22,7 +22,7 @@ _bandcamp_dl_rb() {
     '--state-file[Path for the sync state file (default: <library>/.bandcamp-sync.json)]:file:_files' \
     '--no-state-file[Do not write a sync state file]' \
     '--dry-run[Show what would be downloaded without downloading]' \
-    '--url[Download a specific album/track by Bandcamp URL (repeatable)]:URL' \
+    '--url[Download a specific album/track by Bandcamp URL (repeatable, requires username)]:URL' \
     '{-j,--jobs}[Download up to N albums in parallel (1-16, default: 1)]:N' \
     '--page-size[Collection page size to request (1-500, default: 100)]:N' \
     '--items[Download specific items by ID, e.g. a100,t200 (requires -u)]:IDS' \
