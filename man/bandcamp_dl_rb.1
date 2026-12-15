@@ -1,4 +1,4 @@
-.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.1" "User Commands"
+.TH BANDCAMP_DL_RB 1 "2026-12-14" "bandcamp-dl-rb 1.5.2" "User Commands"
 .SH NAME
 bandcamp_dl_rb \- download your Bandcamp purchases into a Plex-friendly
 music library
@@ -147,6 +147,8 @@ walk in fewer requests; the API's own
 .I more_available
 flag decides when the collection is exhausted, so this never truncates the
 result.
+As a safety limit the walk stops after 500 pages, with a warning that the
+results are incomplete if more items remain.
 .TP
 .B \-\-force
 Re-download even if the album already exists, and refresh the
