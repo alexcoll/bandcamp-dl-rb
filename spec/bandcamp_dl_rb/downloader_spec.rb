@@ -312,6 +312,34 @@ RSpec.describe BandcampDlRb::Downloader do
     end
   end
 
+  describe '.contained_in?' do
+    subject(:contained) { described_class.contained_in?(path, '/music/library') }
+
+    context 'with a path inside the root' do
+      let(:path) { '/music/library/Artist/Album' }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'with the root itself' do
+      let(:path) { '/music/library' }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'with a sibling sharing the root as a prefix' do
+      let(:path) { '/music/library-other/Album' }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'with a path that climbs out of the root' do
+      let(:path) { '/music/library/../elsewhere' }
+
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe '.download_album' do
     subject(:outcome) { described_class.download_album(client, item, dest, 'flac', **extra) }
 
@@ -388,6 +416,10 @@ RSpec.describe BandcampDlRb::Downloader do
       before { allow(described_class).to receive(:sleep) }
 
       it 'reports success anyway' do
+        expect(outcome).to eq(:downloaded)
+      end
+
+      it 'keeps the archive under the album name' do
         outcome
         expect(File).to exist(File.join(album_dir, 'Kid A.zip'))
       end
@@ -664,11 +696,13 @@ RSpec.describe BandcampDlRb::Downloader do
   end
 
   describe '.temp_dir_for' do
-    subject(:temp_dir) { described_class.temp_dir_for('sale_item_id' => 7) }
+    subject(:temp_dir) { described_class.temp_dir_for(item) }
+
+    let(:item) { { 'sale_item_id' => 7 } }
 
     after { FileUtils.rm_rf(temp_dir) }
 
-    context 'with an item to name it after' do
+    context 'with an item and no base directory' do
       it 'creates a real directory' do
         expect(File).to be_directory(temp_dir)
       end
@@ -1393,7 +1427,7 @@ RSpec.describe BandcampDlRb::Downloader do
         allow(described_class).to receive(:sleep) { |delay| delays << delay }
         result
 
-        expect(delays).to eq([1, 2, 4])
+        expect(delays).to eq([1, 2])
       end
     end
 

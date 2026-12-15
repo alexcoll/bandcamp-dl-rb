@@ -22,7 +22,7 @@ module BandcampDlRb
         end
 
         BandcampDlRb.log_verbose "    Download error on attempt #{attempt + 1}"
-        sleep(2**attempt)
+        sleep(2**attempt) if attempt + 1 < max_retries
       end
       false
     end

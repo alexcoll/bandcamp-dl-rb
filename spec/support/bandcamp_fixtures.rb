@@ -12,7 +12,7 @@ module BandcampFixtures
   end
 
   def tralbum_page(artist:, title:, id:, item_type: 'album')
-    %(<div data-tralbum='#{CGI.escapeHTML(JSON.generate(tralbum_blob(artist, title, id, item_type)))}'></div>)
+    %(<div data-tralbum="#{CGI.escapeHTML(JSON.generate(tralbum_blob(artist, title, id, item_type)))}"></div>)
   end
 
   def tralbum_blob(artist, title, id, item_type)
@@ -39,9 +39,9 @@ module BandcampFixtures
   end
 
   # Hidden items take their download URL from collection_data, as live pagedata does.
-  def collection_blob(items, hidden: [], downloadable: true, last_token: nil, visible_count: nil)
+  def collection_blob(items, hidden: [], downloadable: true, last_token: nil, hidden_last_token: nil)
     everyone = items + hidden
-    blob = {
+    {
       'collection_count' => items.length,
       'fan_data' => { 'fan_id' => FAN_ID },
       'item_cache' => { 'collection' => by_key(items), 'hidden' => by_key(hidden) },
@@ -50,10 +50,8 @@ module BandcampFixtures
         'last_token' => last_token,
         'redownload_urls' => downloadable ? urls_by_key(everyone) : {}
       },
-      'hidden_data' => { 'item_count' => hidden.length, 'last_token' => nil }
+      'hidden_data' => { 'item_count' => hidden.length, 'last_token' => hidden_last_token }
     }
-    blob['visible_item_count'] = visible_count unless visible_count.nil?
-    blob
   end
 
   def page_response(items, more_available: false, last_token: nil)
