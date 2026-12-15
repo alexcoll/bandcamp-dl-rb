@@ -39,10 +39,6 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
 
-      # The README spec runs the documented zsh completion snippet.
-      - name: Install zsh
-        run: sudo apt-get update && sudo apt-get install -y zsh
-
       - name: Run RSpec
         # Parity specs run as their own jobs below. They check artifacts
         # against the parser and are identical across Ruby versions, so
