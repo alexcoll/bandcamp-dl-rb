@@ -328,6 +328,11 @@ bandwidth and Bandcamp's own throttling are the practical limits. Start with
 a modest `N` and raise it until you see download errors; stalled workers are
 retried with exponential backoff, which rate-limits automatically.
 
+A download that fails does not stop the run, whatever `--jobs` is. The
+exception is a full disk, an exhausted quota or a read-only filesystem: no
+further downloads are started, the summary is printed with a count of the items
+not attempted, and the state file is not written.
+
 ### Cover art & album info
 
 Each downloaded album gets a `cover.jpg` (from Bandcamp's CDN, via the
