@@ -78,7 +78,7 @@ module BandcampDlRb
 
       parser = build_parser(options)
       parser.parse!(argv)
-      options[:username] = argv.shift unless argv.empty?
+      options[:positional_args] = argv.dup
       options[:parser] = parser
       options
     end
@@ -86,7 +86,41 @@ module BandcampDlRb
     private
 
     def valid_options?(options)
-      valid_jobs?(options) && valid_page_size?(options) && valid_progress_interval?(options) && valid_mode?(options)
+      username_resolved?(options) && valid_jobs?(options) && valid_page_size?(options) &&
+        valid_progress_interval?(options) && valid_mode?(options)
+    end
+
+    # The username is given with -u/--username. A bare positional username is
+    # still accepted as a deprecated alias; this merges it into
+    # options[:username], warning about the old form and rejecting conflicts.
+    def username_resolved?(options)
+      positional = options[:positional_args]
+      return true if positional.empty?
+      return false unless single_positional?(options, positional)
+      return false unless matches_username_flag?(options, positional.first)
+
+      @err.puts 'WARNING: passing the username as a positional argument is deprecated; use -u/--username instead.'
+      options[:username] = positional.first
+      true
+    end
+
+    def single_positional?(options, positional)
+      return true if positional.one?
+
+      usage_error("unexpected argument(s): #{positional.drop(1).join(' ')}", options)
+      false
+    end
+
+    def matches_username_flag?(options, name)
+      return true if options[:username].nil? || options[:username] == name
+
+      usage_error("conflicting usernames: -u #{options[:username]} vs positional #{name}", options)
+      false
+    end
+
+    def usage_error(message, options)
+      @err.puts "ERROR: #{message}"
+      @err.puts(options[:parser])
     end
 
     def valid_mode?(options)
@@ -311,10 +345,10 @@ module BandcampDlRb
     # rubocop:disable Metrics/AbcSize
     def build_parser(options)
       OptionParser.new do |opts|
-        opts.banner = "Usage: #{$PROGRAM_NAME} [options] <bandcamp-username>"
+        opts.banner = "Usage: #{$PROGRAM_NAME} [options] -u <bandcamp-username>"
         opts.separator ''
         opts.separator 'Downloads Bandcamp purchases and organizes them for Plex.'
-        opts.separator 'Provide a username to sync your collection, or --url/--items for specific items.'
+        opts.separator 'Provide --username to sync your collection, or --url/--items for specific items.'
         opts.separator ''
         opts.separator 'Authentication:'
         opts.separator '  The script reads your identity cookie from Firefox or Safari automatically ' \
@@ -328,6 +362,7 @@ module BandcampDlRb
 
         opts.separator 'Options:'
         opts.on('-l', '--library PATH', 'Plex library root path (required)') { |v| options[:library] = v }
+        opts.on('-u', '--username NAME', 'Bandcamp username to download from') { |v| options[:username] = v }
         opts.on('-f', '--format FORMAT', BandcampDlRb::FORMAT_MAP.keys, 'Audio format (default: flac)') { |v| options[:format] = v }
         opts.on('-b', '--browser BROWSER', %w[firefox safari auto],
                 'Browser to extract cookies from (default: auto)') { |v| options[:browser] = v }
@@ -370,10 +405,10 @@ module BandcampDlRb
                 "default: #{BandcampDlRb::DEFAULT_PAGE_SIZE})") do |v|
           options[:page_size] = v
         end
-        opts.on('--items IDS', 'Download specific items by ID, e.g. a100,t200 (requires username)') do |v|
+        opts.on('--items IDS', 'Download specific items by ID, e.g. a100,t200 (requires -u)') do |v|
           options[:items] = v
         end
-        opts.on('--filter REGEX', 'Download only items whose artist or title matches REGEX (requires username)') do |v|
+        opts.on('--filter REGEX', 'Download only items whose artist or title matches REGEX (requires -u)') do |v|
           options[:filter] = v
         end
         opts.on('--no-progress', 'Do not draw progress bars for downloads') { options[:progress] = false }

@@ -42,9 +42,7 @@ module BandcampDlRb
       end
       lines << '' unless enumerated_switches.empty?
 
-      # The username positional goes last; every spec before it ends in a
-      # line continuation.
-      specs = @switches.map { |switch| zsh_spec(switch) } << "'*:bandcamp username:_users'"
+      specs = @switches.map { |switch| zsh_spec(switch) }
       lines.push('  _arguments \\', specs.map { |spec| "    #{spec}" }.join(" \\\n"), '}', '', '_bandcamp_dl_rb "$@"')
       "#{lines.join("\n")}\n"
     end

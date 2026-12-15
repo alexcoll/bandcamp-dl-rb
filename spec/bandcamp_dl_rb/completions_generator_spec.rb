@@ -83,9 +83,9 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
     end
 
     it 'continues every _arguments spec except the last with a backslash', :aggregate_failures do
-      expect(spec_lines.size).to eq(switches.size + 1)
+      expect(spec_lines.size).to eq(switches.size)
       expect(spec_lines[0..-2]).to all(end_with(" \\\n"))
-      expect(spec_lines.last).to eq("    '*:bandcamp username:_users'\n")
+      expect(spec_lines.last).not_to end_with(" \\\n")
     end
 
     it 'puts short and long forms in a brace group' do

@@ -1,4 +1,5 @@
 complete -c bandcamp_dl_rb -s l -l library -d 'Plex library root path (required)' -r -F
+complete -c bandcamp_dl_rb -s u -l username -d 'Bandcamp username to download from' -r
 complete -c bandcamp_dl_rb -s f -l format -d 'Audio format (default: flac)' -x -a 'flac mp3-320 mp3-v0 wav aiff-lossless aac-hi alac vorbis'
 complete -c bandcamp_dl_rb -s b -l browser -d 'Browser to extract cookies from (default: auto)' -x -a 'firefox safari auto'
 complete -c bandcamp_dl_rb -s c -l cookie-file -d 'Path to cookies.txt file, or raw identity cookie value' -r -F
@@ -15,8 +16,8 @@ complete -c bandcamp_dl_rb -l dry-run -d 'Show what would be downloaded without 
 complete -c bandcamp_dl_rb -l url -d 'Download a specific album/track by Bandcamp URL (repeatable)' -r
 complete -c bandcamp_dl_rb -s j -l jobs -d 'Download up to N albums in parallel (1-16, default: 1)' -r
 complete -c bandcamp_dl_rb -l page-size -d 'Collection page size to request (1-500, default: 100)' -r
-complete -c bandcamp_dl_rb -l items -d 'Download specific items by ID, e.g. a100,t200 (requires username)' -r
-complete -c bandcamp_dl_rb -l filter -d 'Download only items whose artist or title matches REGEX (requires username)' -r
+complete -c bandcamp_dl_rb -l items -d 'Download specific items by ID, e.g. a100,t200 (requires -u)' -r
+complete -c bandcamp_dl_rb -l filter -d 'Download only items whose artist or title matches REGEX (requires -u)' -r
 complete -c bandcamp_dl_rb -l no-progress -d 'Do not draw progress bars for downloads'
 complete -c bandcamp_dl_rb -l progress-interval -d 'Repaint progress bars at most once every SECONDS seconds (default: 1.0)' -r
 complete -c bandcamp_dl_rb -s v -l verbose -d 'Verbose output'

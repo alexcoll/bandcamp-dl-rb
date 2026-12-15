@@ -109,7 +109,7 @@ your username:
 https://bandcamp.com/yourname
 ```
 
-You'll pass `yourname` as the final argument.
+You'll pass `yourname` with `-u/--username`.
 
 ---
 
@@ -117,7 +117,7 @@ You'll pass `yourname` as the final argument.
 
 ```bash
 # With a Firefox or Safari profile already logged into bandcamp.com
-bandcamp_dl_rb --library ~/Music/Bandcamp yourname
+bandcamp_dl_rb --library ~/Music/Bandcamp -u yourname
 ```
 
 That's it — the script finds your `identity` cookie in Firefox (then Safari),
@@ -172,7 +172,7 @@ LOCALLY"* to export a Netscape-format `cookies.txt`:
 
 ```bash
 bandcamp_dl_rb --library ~/Music/Bandcamp \
-  --cookie-file /path/to/cookies.txt yourname
+  --cookie-file /path/to/cookies.txt -u yourname
 ```
 
 **Option B — raw cookie value.** Open your browser's DevTools (F12) →
@@ -181,7 +181,7 @@ cookie, and pass it directly:
 
 ```bash
 bandcamp_dl_rb --library ~/Music/Bandcamp \
-  --cookie-file "RAW-IDENTITY-VALUE" yourname
+  --cookie-file "RAW-IDENTITY-VALUE" -u yourname
 ```
 
 > **Security note:** The `identity` cookie is a full-session credential. Treat
@@ -193,16 +193,21 @@ bandcamp_dl_rb --library ~/Music/Bandcamp \
 ## Full usage
 
 ```
-bandcamp_dl_rb [options] <bandcamp-username>
+bandcamp_dl_rb [options] -u <bandcamp-username>
 
 Downloads your Bandcamp purchases and organizes them into a music library.
 ```
+
+> **Deprecated:** passing the username as a bare positional argument
+> (`bandcamp_dl_rb -l ~/Music yourname`) still works but prints a warning and
+> will be removed in a future release. Use `-u/--username` instead.
 
 ### Options
 
 | Flag                         | Description                                                      |
 |------------------------------|------------------------------------------------------------------|
 | `-l, --library PATH`         | **(required)** library root path                            |
+| `-u, --username NAME`        | Bandcamp username whose collection to download (required unless `--url` is used) |
 | `-f, --format FORMAT`        | Download format (default: `flac`)                                |
 | `-b, --browser NAME`         | `firefox`, `safari`, or `auto` (default: `auto`, tries Firefox then Safari [Safari is macOS-only]) |
 | `-c, --cookie-file PATH`     | Path to `cookies.txt`, or a raw `identity` cookie value          |
@@ -210,8 +215,8 @@ Downloads your Bandcamp purchases and organizes them into a music library.
 | `--since DATE`               | Only items purchased on/after `YYYY-MM-DD`                       |
 | `--until DATE`               | Only items purchased before `YYYY-MM-DD`                         |
 | `--url URL`                  | Download a specific album/track by Bandcamp URL (repeatable)     |
-| `--items IDS`                | Download specific collection items by ID, e.g. `a100,t200` (requires username) |
-| `--filter REGEX`             | Download only items whose artist or title matches a regex (requires username)  |
+| `--items IDS`                | Download specific collection items by ID, e.g. `a100,t200` (requires `-u`) |
+| `--filter REGEX`             | Download only items whose artist or title matches a regex (requires `-u`)  |
 | `-j, --jobs N`               | Download up to `N` albums in parallel (1-16, default: `1`)       |
 | `--page-size N`              | Collection items per page request (1-500, default: `100`)        |
 | `--force`                    | Re-download even if the album already exists                     |
@@ -267,12 +272,12 @@ your collection so it can use your download access:
 ```bash
 # A single album
 bandcamp_dl_rb -l ~/Music/Bandcamp \
-  --url https://radiohead.bandcamp.com/album/in-rainbows yourname
+  --url https://radiohead.bandcamp.com/album/in-rainbows -u yourname
 
 # Multiple albums / tracks
 bandcamp_dl_rb -l ~/Music/Bandcamp \
   --url https://radiohead.bandcamp.com/album/in-rainbows \
-  --url https://aphextwin.bandcamp.com/track/windowlicker yourname
+  --url https://aphextwin.bandcamp.com/track/windowlicker -u yourname
 ```
 
 If the item isn't in your collection (e.g. it was a gift or is owned by a
@@ -285,17 +290,17 @@ comma-separated list to download just those:
 
 ```bash
 # See the IDs first
-bandcamp_dl_rb -l ~/Music/Bandcamp --dry-run yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --dry-run -u yourname
 # --- Dry Run ---
 #   [a100] Radiohead - Kid A (1.1 MB)
 #   [a200] Radiohead - Amnesiac (781.2 KB)
 
 # Download just those two items
-bandcamp_dl_rb -l ~/Music/Bandcamp --items a100,a200 yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --items a100,a200 -u yourname
 ```
 
-Downloading by item ID requires your Bandcamp username as the positional
-argument. Item IDs are the `sale_item_type` + `sale_item_id` pair Bandcamp
+Downloading by item ID requires your Bandcamp username, passed with `-u/--username`.
+Item IDs are the `sale_item_type` + `sale_item_id` pair Bandcamp
 uses internally (`a` = album, `t` = track, `p` = package or physical
 purchase).
 
@@ -306,10 +311,10 @@ Download only the collection items whose artist or title matches a regex
 
 ```bash
 # Every Radiohead album in your collection
-bandcamp_dl_rb -l ~/Music/Bandcamp --filter '^radiohead' yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --filter '^radiohead' -u yourname
 
 # Anything with 'acid' in the artist or title
-bandcamp_dl_rb -l ~/Music/Bandcamp --filter acid yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --filter acid -u yourname
 ```
 
 The regex is matched against `"artist title"` for each item, so you can match
@@ -322,7 +327,7 @@ Large collections download one album at a time by default. Pass `-j N` to
 download up to `N` albums concurrently (`1`-`16`):
 
 ```bash
-bandcamp_dl_rb -l ~/Music/Bandcamp -j 4 yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp -j 4 -u yourname
 ```
 
 Downloads stream straight to disk, so parallelism isn't limited by RAM —
@@ -347,20 +352,20 @@ and refreshes the sidecar.
 
 ```bash
 # Essentials: all purchases as FLAC
-bandcamp_dl_rb --library ~/Music/Bandcamp yourname
+bandcamp_dl_rb --library ~/Music/Bandcamp -u yourname
 
 # Only purchases since a date, as WAV
-bandcamp_dl_rb -l ~/Music/Bandcamp --since 2025-01-01 -f wav yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --since 2025-01-01 -f wav -u yourname
 
 # See what would be downloaded. No audio is saved, but each item's download
 # page is requested to find its size
-bandcamp_dl_rb -l ~/Music/Bandcamp --dry-run yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --dry-run -u yourname
 
 # Include hidden items and force a full re-download
-bandcamp_dl_rb -l ~/Music/Bandcamp --include-hidden --force yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --include-hidden --force -u yourname
 
 # Custom cookie file (when Firefox auto-detection fails)
-bandcamp_dl_rb -l ~/Music/Bandcamp -c "identity-cookie-value" yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp -c "identity-cookie-value" -u yourname
 ```
 
 ---
@@ -388,7 +393,7 @@ To keep that file out of your library — useful when the library is a scanned o
 synced mount — point it elsewhere:
 
 ```bash
-bandcamp_dl_rb --library ~/Music/Bandcamp --state-file ~/.cache/bandcamp-sync.json yourname
+bandcamp_dl_rb --library ~/Music/Bandcamp --state-file ~/.cache/bandcamp-sync.json -u yourname
 ```
 
 The argument is a literal file path, and its parent directory is created if it

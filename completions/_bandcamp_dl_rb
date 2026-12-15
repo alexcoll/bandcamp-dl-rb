@@ -8,6 +8,7 @@ _bandcamp_dl_rb() {
 
   _arguments \
     '{-l,--library}[Plex library root path (required)]:file:_files' \
+    '{-u,--username}[Bandcamp username to download from]:NAME' \
     '{-f,--format}[Audio format (default: flac)]:FORMAT:(${(j: :)format_values})' \
     '{-b,--browser}[Browser to extract cookies from (default: auto)]:BROWSER:(${(j: :)browser_values})' \
     '{-c,--cookie-file}[Path to cookies.txt file, or raw identity cookie value]:file:_files' \
@@ -24,14 +25,13 @@ _bandcamp_dl_rb() {
     '--url[Download a specific album/track by Bandcamp URL (repeatable)]:URL' \
     '{-j,--jobs}[Download up to N albums in parallel (1-16, default: 1)]:N' \
     '--page-size[Collection page size to request (1-500, default: 100)]:N' \
-    '--items[Download specific items by ID, e.g. a100,t200 (requires username)]:IDS' \
-    '--filter[Download only items whose artist or title matches REGEX (requires username)]:REGEX' \
+    '--items[Download specific items by ID, e.g. a100,t200 (requires -u)]:IDS' \
+    '--filter[Download only items whose artist or title matches REGEX (requires -u)]:REGEX' \
     '--no-progress[Do not draw progress bars for downloads]' \
     '--progress-interval[Repaint progress bars at most once every SECONDS seconds (default: 1.0)]:SECONDS' \
     '{-v,--verbose}[Verbose output]' \
     '{-h,--help}[Show this help]' \
-    '{-V,--version}[Show version]' \
-    '*:bandcamp username:_users'
+    '{-V,--version}[Show version]'
 }
 
 _bandcamp_dl_rb "$@"
