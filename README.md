@@ -398,6 +398,18 @@ the library, not by reading this file:
 
 ---
 
+## Exit status
+
+| Code | Meaning |
+|------|---------|
+| `0`  | Success, including runs where albums were skipped or unavailable. Also returned by `--dry-run`, `--help` and `--version` |
+| `1`  | Failure: invalid arguments, no identity cookie, no downloadable items found, or one or more downloads failed |
+
+A run with failed downloads still finishes the remaining items, writes the
+state file and prints the summary before exiting `1`.
+
+---
+
 ## Running the tests
 
 ```bash
