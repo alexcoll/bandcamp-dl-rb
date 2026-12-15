@@ -444,6 +444,86 @@ RSpec.describe BandcampDlRb::Client do
         end
       end
     end
+
+    context 'with the page cap' do
+      let(:max_pages) { 3 }
+      let(:blob) { collection_blob(albums, last_token: 'tok-0') }
+      # The page on which the server reports no more. The default stands for a
+      # response that never ends, but stays finite so that losing the cap fails
+      # these examples instead of hanging them.
+      let(:final_page) { max_pages + 5 }
+      let(:warning) { /WARNING: .*collection items.*#{max_pages}-page limit.*incomplete/ }
+
+      # Each page holds one new item and advances the token, so none of the
+      # stalled-cursor exits can end the walk.
+      def stub_pages(url, id_base)
+        page = 0
+        stub_request(:post, url).to_return do
+          page += 1
+          item = sale_item(id: id_base + page, artist: "Artist #{page}", title: "Album #{page}")
+          { body: JSON.generate(page_response([item], more_available: page < final_page, last_token: "tok-#{page}")) }
+        end
+      end
+
+      before do
+        stub_const('BandcampDlRb::Client::MAX_PAGES', max_pages)
+        allow(BandcampDlRb).to receive(:verbose).and_return(false)
+        stub_pages(BandcampDlRb::COLLECTION_ITEMS_URL, 1000)
+      end
+
+      context 'when the server never stops reporting more' do
+        it 'stops at the cap' do
+          items
+          expect(a_request(:post, BandcampDlRb::COLLECTION_ITEMS_URL)).to have_been_made.times(max_pages)
+        end
+
+        it 'warns without --verbose that the results are incomplete' do
+          expect { items }.to output(warning).to_stderr
+        end
+
+        it 'keeps the items fetched before the cap' do
+          expect(items.keys).to contain_exactly('a100', 'a1001', 'a1002', 'a1003')
+        end
+      end
+
+      context 'when the last allowed page is the final one' do
+        let(:final_page) { max_pages }
+
+        it 'does not warn' do
+          expect { items }.not_to output(/WARNING/).to_stderr
+        end
+      end
+
+      context 'when the walk finishes short of the cap' do
+        let(:final_page) { max_pages - 1 }
+
+        it 'does not warn' do
+          expect { items }.not_to output(/WARNING/).to_stderr
+        end
+      end
+
+      context 'when a page fails to load before the cap' do
+        before { stub_request(:post, BandcampDlRb::COLLECTION_ITEMS_URL).to_return(status: 500) }
+
+        it 'does not blame the cap' do
+          expect { items }.not_to output(/WARNING/).to_stderr
+        end
+      end
+
+      context 'when the hidden walk hits the cap' do
+        let(:blob) do
+          hidden = [sale_item(id: 300, artist: 'Hidden Artist', title: 'Hidden Album')]
+          collection_blob(albums, hidden: hidden).tap { |b| b['hidden_data']['last_token'] = 'tok-0' }
+        end
+        let(:options) { { include_hidden: true } }
+
+        before { stub_pages(BandcampDlRb::HIDDEN_ITEMS_URL, 2000) }
+
+        it 'names the hidden items in the warning' do
+          expect { items }.to output(/WARNING: .*hidden items.*incomplete/).to_stderr
+        end
+      end
+    end
   end
 
   describe '#collection_summary' do
