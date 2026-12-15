@@ -76,6 +76,16 @@ RSpec.describe BandcampDlRb::Downloader do
 
   include RawZipFixture
 
+  # +url+ redirects through +count+ relative hops (/hop1, /hop2, ...) before
+  # the last one serves the body.
+  def stub_redirect_chain(url, count)
+    hops = [url] + (1..count).map { |n| "https://bcbits.com/hop#{n}" }
+    hops.each_cons(2) do |from, to|
+      stub_request(:get, from).to_return(status: 302, headers: { 'Location' => URI.parse(to).path })
+    end
+    stub_request(:get, hops.last).to_return(status: 200, body: 'FLA-CONTENT')
+  end
+
   # Guards the hand-rolled archive: a malformed fixture would make every
   # encoding example below pass or fail for the wrong reason.
   describe 'the raw-encoding zip fixture' do
@@ -818,6 +828,23 @@ RSpec.describe BandcampDlRb::Downloader do
       end
     end
 
+    # Cover art only gets two attempts, so a redirect must not be one of them.
+    context 'when the cover redirects and then fails once' do
+      let(:download_info) { { art_id: 12_345 } }
+
+      before do
+        stub_request(:get, cover_url).to_return(status: 302, headers: { 'Location' => '/img/moved.jpg' })
+        stub_request(:get, 'https://f4.bcbits.com/img/moved.jpg')
+          .to_return(status: 500).then.to_return(body: 'coverdata')
+        allow(described_class).to receive(:sleep)
+      end
+
+      it 'still saves cover.jpg' do
+        saved
+        expect(File.read(cover_path)).to eq('coverdata')
+      end
+    end
+
     context 'when a cover is already on disk' do
       let(:download_info) { { art_id: 12_345 } }
 
@@ -1316,6 +1343,218 @@ RSpec.describe BandcampDlRb::Downloader do
       end
     end
 
+    context 'when a redirect is followed by a transient failure' do
+      subject(:result) { described_class.download_file(client, url, out, max_retries: 2) }
+
+      let(:final_url) { 'https://final.example/file.flac' }
+
+      before do
+        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => final_url })
+        stub_request(:get, final_url).to_return(status: 500).then.to_return(status: 200, body: 'FLA-CONTENT')
+        allow(described_class).to receive(:sleep)
+        allow(described_class).to receive(:stream_download).and_call_original
+      end
+
+      it { is_expected.to be true }
+
+      it 'spends no retry on the redirects' do
+        result
+        expect(described_class).to have_received(:stream_download).exactly(4).times
+      end
+
+      it 'backs off once, for the one real failure' do
+        allow(described_class).to receive(:sleep) { |delay| delays << delay }
+        result
+        expect(delays).to eq([1])
+      end
+    end
+
+    context 'when the only attempt is redirected' do
+      subject(:result) { described_class.download_file(client, url, out, max_retries: 1) }
+
+      before do
+        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => 'https://final.example/f' })
+        stub_request(:get, 'https://final.example/f').to_return(status: 200, body: 'FLA-CONTENT')
+      end
+
+      it 'still requests the new location' do
+        expect(result).to be true
+      end
+    end
+
+    # A redirect target is often a short-lived signed CDN link, so a retry has
+    # to ask the original URL for a fresh one.
+    context 'when a redirected download fails' do
+      before do
+        stub_request(:get, url)
+          .to_return(status: 302, headers: { 'Location' => 'https://cdn.example/signed-1' }).then
+          .to_return(status: 302, headers: { 'Location' => 'https://cdn.example/signed-2' })
+        stub_request(:get, 'https://cdn.example/signed-1').to_return(status: 403)
+        stub_request(:get, 'https://cdn.example/signed-2').to_return(status: 200, body: 'FLA-CONTENT')
+        allow(described_class).to receive(:sleep)
+      end
+
+      it 'restarts from the original URL' do
+        result
+        expect(a_request(:get, url)).to have_been_made.twice
+      end
+
+      it 'does not reuse the stale redirect target' do
+        result
+        expect(a_request(:get, 'https://cdn.example/signed-1')).to have_been_made.once
+      end
+
+      it 'downloads from the fresh redirect target' do
+        result
+        expect(File.read(out)).to eq('FLA-CONTENT')
+      end
+    end
+
+    # There is no resume: a retry asks for the whole body again, so whatever an
+    # interrupted attempt left on disk has to be overwritten, not appended to.
+    context 'when a redirected transfer drops partway through' do
+      subject(:result) { described_class.download_file(client, url, out, progress: handle) }
+
+      let(:handle) { instance_double(BandcampDlRb::Progress::Handle, advance: nil, reset: nil) }
+      let(:partial) { 'x' * (described_class::WRITE_BUFFER_SIZE + 1) }
+      let(:left_on_disk) { [] }
+
+      before do
+        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => 'https://bcbits.com/signed' })
+        stub_request(:get, 'https://bcbits.com/signed').to_return(status: 200, body: 'FLA-CONTENT')
+        allow(described_class).to receive(:sleep) { left_on_disk << File.size(out) }
+        drop_first_transfer
+      end
+
+      # Runs the real write_stream, handing the first call a response whose
+      # connection closes after one chunk.
+      def drop_first_transfer
+        dropped = instance_double(Net::HTTPResponse)
+        allow(dropped).to receive(:read_body) do |&block|
+          block.call(partial)
+          raise EOFError
+        end
+
+        responses = [dropped]
+        allow(described_class).to receive(:write_stream).and_wrap_original do |original, resp, *args|
+          original.call(responses.shift || resp, *args)
+        end
+      end
+
+      it 'starts from a partial file on disk' do
+        result
+        expect(left_on_disk).to eq([partial.bytesize])
+      end
+
+      it 'replaces the partial file with the complete body' do
+        result
+        expect(File.read(out)).to eq('FLA-CONTENT')
+      end
+
+      it 'requests the whole body again, from the original URL' do
+        result
+        expect(a_request(:get, url).with { |req| !req.headers.key?('Range') }).to have_been_made.twice
+      end
+
+      it 'rewinds the bar once per attempt, not once per hop' do
+        result
+        expect(handle).to have_received(:reset).twice
+      end
+    end
+
+    context 'with a root-relative Location' do
+      let(:url) { 'https://bcbits.com/download/track?id=1' }
+      let(:final_url) { 'https://bcbits.com/files/track.flac?sig=a%2Fb' }
+
+      before do
+        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => '/files/track.flac?sig=a%2Fb' })
+        stub_request(:get, final_url).to_return(status: 200, body: 'FLA-CONTENT')
+        allow(described_class).to receive(:sleep)
+      end
+
+      it 'writes the body from the resolved URL' do
+        result
+        expect(File.read(out)).to eq('FLA-CONTENT')
+      end
+
+      it 'keeps the cookie, since the host is unchanged' do
+        result
+        expect(a_request(:get, final_url).with(headers: { 'Cookie' => 'identity=ident' })).to have_been_made
+      end
+    end
+
+    context 'with a path-relative Location on a later hop' do
+      before do
+        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => 'https://cdn.example/a/b' })
+        stub_request(:get, 'https://cdn.example/a/b').to_return(status: 302, headers: { 'Location' => 'c.flac' })
+        stub_request(:get, 'https://cdn.example/a/c.flac').to_return(status: 200, body: 'FLA-CONTENT')
+        allow(described_class).to receive(:sleep)
+      end
+
+      it 'resolves it against the URL that redirected' do
+        expect(result).to be true
+      end
+    end
+
+    context 'with a protocol-relative Location leaving the allowlist' do
+      let(:final_url) { 'https://example.com/file.flac' }
+
+      before do
+        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => '//example.com/file.flac' })
+        stub_request(:get, final_url).to_return(status: 200, body: 'FLA-CONTENT')
+        allow(described_class).to receive(:sleep)
+      end
+
+      it 'drops the cookie on the redirect' do
+        result
+        expect(a_request(:get, final_url).with { |req| !req.headers.key?('Cookie') }).to have_been_made
+      end
+    end
+
+    context 'with a Location that cannot be parsed' do
+      before do
+        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => 'http://[broken' })
+        allow(described_class).to receive(:sleep)
+      end
+
+      it { is_expected.to be false }
+    end
+
+    context 'with exactly as many redirects as the budget allows' do
+      subject(:result) { described_class.download_file(client, url, out, max_retries: 1) }
+
+      before do
+        stub_redirect_chain(url, 5)
+        allow(described_class).to receive(:sleep)
+      end
+
+      it { is_expected.to be true }
+    end
+
+    context 'with one redirect more than the budget allows' do
+      before do
+        stub_redirect_chain(url, 6)
+        allow(described_class).to receive(:sleep)
+      end
+
+      it { is_expected.to be false }
+
+      it 'gives each attempt its own budget' do
+        result
+        expect(a_request(:get, url)).to have_been_made.times(3)
+      end
+
+      it 'stops short of the hop beyond the budget' do
+        result
+        expect(a_request(:get, 'https://bcbits.com/hop6')).not_to have_been_made
+      end
+
+      it 'leaves no file behind' do
+        result
+        expect(File).not_to exist(out)
+      end
+    end
+
     context 'when every attempt fails' do
       before do
         allow(described_class).to receive(:stream_download).and_return(nil)
@@ -1525,15 +1764,60 @@ RSpec.describe BandcampDlRb::Downloader do
       it { is_expected.to be_nil }
     end
 
-    context 'when the redirect never ends' do
+    context 'with a root-relative Location' do
+      let(:final_url) { 'https://bcbits.com/files/file.flac' }
+
       before do
-        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => 'https://other.example/f' })
-        stub_request(:get, 'https://other.example/f')
-          .to_return(status: 302, headers: { 'Location' => 'https://elsewhere.example/f' })
+        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => '/files/file.flac' })
+        stub_request(:get, final_url).with(**ranged)
+                                     .to_return(status: 206, headers: { 'Content-Range' => 'bytes 0-0/99' }, body: 'x')
       end
+
+      it { is_expected.to eq(99) }
+
+      it 'keeps the cookie, since the host is unchanged' do
+        size
+        expect(a_request(:get, final_url).with(headers: { 'Cookie' => 'identity=ident' })).to have_been_made
+      end
+    end
+
+    context 'with a path-relative Location on a later hop' do
+      before do
+        stub_request(:get, url).to_return(status: 302, headers: { 'Location' => 'https://cdn.example/a/b' })
+        stub_request(:get, 'https://cdn.example/a/b').to_return(status: 302, headers: { 'Location' => 'c' })
+        stub_request(:get, 'https://cdn.example/a/c')
+          .to_return(status: 206, headers: { 'Content-Range' => 'bytes 0-0/99' }, body: 'x')
+      end
+
+      it { is_expected.to eq(99) }
+    end
+
+    context 'with a Location that cannot be parsed' do
+      before { stub_request(:get, url).to_return(status: 302, headers: { 'Location' => 'http://[broken' }) }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'with exactly as many redirects as the budget allows' do
+      before do
+        stub_redirect_chain(url, 5)
+        stub_request(:get, 'https://bcbits.com/hop5')
+          .to_return(status: 206, headers: { 'Content-Range' => 'bytes 0-0/99' }, body: 'x')
+      end
+
+      it { is_expected.to eq(99) }
+    end
+
+    context 'when the redirect never ends' do
+      before { stub_request(:get, url).to_return(status: 302, headers: { 'Location' => url }) }
 
       it 'gives up once the budget is spent' do
         expect(described_class.download_size(client, url, max_redirects: 2)).to be_nil
+      end
+
+      it 'makes the first request and one per allowed redirect' do
+        described_class.download_size(client, url, max_redirects: 2)
+        expect(a_request(:get, url)).to have_been_made.times(3)
       end
     end
   end
