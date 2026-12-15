@@ -625,7 +625,14 @@ RSpec.describe BandcampDlRb::CLI do
       it 'downloads the whole collection serially' do
         downloaded = recording_downloader
         run_cli(['--library', dest, 'testuser'])
-        expect(downloaded.length).to eq(3)
+        expect(downloaded.map { |d| d[:key] }).to eq(%w[a100 a200 t300])
+      end
+
+      it 'downloads on the calling thread without --jobs' do
+        threads = []
+        allow(BandcampDlRb::Downloader).to receive(:download_album) { (threads << Thread.current) && :downloaded }
+        run_cli(['--library', dest, 'testuser'])
+        expect(threads.uniq).to eq([Thread.current])
       end
 
       it 'reports the download count' do
@@ -682,9 +689,34 @@ RSpec.describe BandcampDlRb::CLI do
         end
       end
 
-      it 'downloads in parallel with --jobs' do
+      # Holds each download open until a second one has started, and records
+      # whether it did. A serial run gives up waiting and records false.
+      def overlap_recording_downloader
+        started = Queue.new
+        overlapped = Queue.new
+        allow(BandcampDlRb::Downloader).to receive(:download_album) do
+          started << true
+          overlapped << second_start?(started)
+          :downloaded
+        end
+        overlapped
+      end
+
+      def second_start?(started, timeout: 2)
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+        sleep(0.01) while started.size < 2 && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+        started.size >= 2
+      end
+
+      it 'downloads every item once with --jobs' do
         run_cli(['--library', dest, '--jobs', '2', 'testuser'])
-        expect(downloaded.size).to eq(3)
+        expect(Array.new(downloaded.size) { downloaded.pop }).to contain_exactly('a100', 'a200', 't300')
+      end
+
+      it 'downloads in parallel with --jobs' do
+        overlapped = overlap_recording_downloader
+        run_cli(['--library', dest, '--jobs', '2', 'testuser'])
+        expect(Array.new(overlapped.size) { overlapped.pop }).to eq([true, true, true])
       end
 
       context 'when the collection is empty' do
@@ -982,6 +1014,9 @@ RSpec.describe BandcampDlRb::CLI do
     end
 
     context 'with several urls' do
+      let(:owned) do
+        super() + [sale_item(id: 555, artist: 'Aphex Twin', title: 'Windowlicker', type: 't', 'tralbum_id' => 777)]
+      end
       let(:second_url) { 'https://aphextwin.bandcamp.com/track/windowlicker' }
       let(:options) { { urls: [album_url, second_url], username: 'testuser', include_hidden: false } }
 
@@ -991,7 +1026,7 @@ RSpec.describe BandcampDlRb::CLI do
       end
 
       it 'resolves both' do
-        expect(items.length).to eq(1)
+        expect(items.keys).to contain_exactly('p403398974', 't555')
       end
 
       it 'fetches the collection only once' do

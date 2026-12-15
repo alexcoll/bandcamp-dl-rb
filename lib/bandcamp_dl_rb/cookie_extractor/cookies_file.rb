@@ -22,8 +22,8 @@ module BandcampDlRb
         fields = line.split("\t")
         return nil unless fields.length >= 7
 
-        _domain, _flag, _path, _secure, _expires, name, value = fields
-        value if name == 'identity' && fields[0].include?('bandcamp.com')
+        domain, _flag, _path, _secure, _expires, name, value = fields
+        value if name == 'identity' && BandcampDlRb.bc_host?(domain.delete_prefix('.'))
       end
     end
   end
