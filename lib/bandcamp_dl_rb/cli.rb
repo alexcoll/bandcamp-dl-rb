@@ -94,30 +94,31 @@ module BandcampDlRb
     # still accepted as a deprecated alias; this merges it into
     # options[:username], warning about the old form and rejecting conflicts.
     def username_resolved?(options)
-      positional = options[:positional_args] || []
+      positional = options[:positional_args]
       return true if positional.empty?
-
-      name = positional.first
-      error = username_error(options, positional)
-      if error
-        report_argument_error(error, options)
-        return false
-      end
+      return false unless single_positional?(options, positional)
+      return false unless matches_username_flag?(options, positional.first)
 
       @err.puts 'WARNING: passing the username as a positional argument is deprecated; use -u/--username instead.'
-      options[:username] = name
+      options[:username] = positional.first
       true
     end
 
-    def username_error(options, positional)
-      if positional.size > 1
-        "unexpected argument(s): #{positional.drop(1).join(' ')}"
-      elsif options[:username] && options[:username] != positional.first
-        "conflicting usernames: -u #{options[:username]} vs positional #{positional.first}"
-      end
+    def single_positional?(options, positional)
+      return true if positional.one?
+
+      usage_error("unexpected argument(s): #{positional.drop(1).join(' ')}", options)
+      false
     end
 
-    def report_argument_error(message, options)
+    def matches_username_flag?(options, name)
+      return true if options[:username].nil? || options[:username] == name
+
+      usage_error("conflicting usernames: -u #{options[:username]} vs positional #{name}", options)
+      false
+    end
+
+    def usage_error(message, options)
       @err.puts "ERROR: #{message}"
       @err.puts(options[:parser])
     end
