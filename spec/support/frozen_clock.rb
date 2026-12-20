@@ -5,7 +5,7 @@
 # Process.clock_gettime, and leaving that to the real clock makes examples
 # depend on how fast the machine runs them.
 class FrozenClock
-  def initialize(now = Process.clock_gettime(Process::CLOCK_MONOTONIC))
+  def initialize(now = 1000.0)
     @now = now
   end
 
