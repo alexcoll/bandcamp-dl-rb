@@ -26,6 +26,15 @@ RSpec.shared_examples 'a JSON API reader' do
   end
 end
 
+RSpec.shared_examples 'a paged collection request' do
+  it 'sends the fan id, page size and cursor' do
+    stub_request(:post, api_url).to_return(body: api_body)
+    client.public_send(reader_method, *reader_args)
+    body = { 'fan_id' => BandcampFixtures::FAN_ID, 'count' => 100, 'older_than_token' => 'token' }
+    expect(a_request(:post, api_url).with(body: body)).to have_been_made
+  end
+end
+
 RSpec.describe BandcampDlRb::Client do
   subject(:client) { described_class.new(identity) }
 
@@ -257,22 +266,41 @@ RSpec.describe BandcampDlRb::Client do
       it 'includes the hidden items' do
         expect(items.keys).to contain_exactly('a100', 'a300')
       end
+
+      it 'resolves the hidden download url' do
+        expect(items['a300']['redownload_url']).to eq(redownload_url('a300'))
+      end
     end
 
-    context 'when hidden items are requested but the profile page is missing one' do
-      # Live pagedata has no URL map under hidden_data.
+    context 'when the hidden list runs past the profile page' do
       let(:hidden) { [sale_item(id: 300, artist: 'Hidden Artist', title: 'Hidden Album')] }
-      let(:blob) { collection_blob(albums, hidden: hidden) }
+      let(:paged) { sale_item(id: 301, artist: 'Hidden Artist', title: 'Paged Album') }
+      let(:blob) { collection_blob(albums, hidden: hidden, hidden_last_token: 'hidden-tok') }
       let(:options) { { include_hidden: true } }
 
-      it 'still resolves the hidden download url' do
-        expect(items['a300']['redownload_url']).to eq(redownload_url('a300'))
+      before do
+        stub_request(:post, BandcampDlRb::HIDDEN_ITEMS_URL)
+          .to_return(body: JSON.generate(page_response([paged])))
+      end
+
+      it 'includes the paged hidden items' do
+        expect(items.keys).to contain_exactly('a100', 'a300', 'a301')
+      end
+
+      it 'attaches the paged download url' do
+        expect(items['a301']['redownload_url']).to eq(redownload_url('a301'))
+      end
+
+      it 'pages from the hidden cursor' do
+        items
+        body = hash_including('fan_id' => BandcampFixtures::FAN_ID, 'older_than_token' => 'hidden-tok')
+        expect(a_request(:post, BandcampDlRb::HIDDEN_ITEMS_URL).with(body: body)).to have_been_made.once
       end
     end
 
     context 'when hidden items are not requested' do
       let(:hidden) { [sale_item(id: 300, artist: 'Hidden Artist', title: 'Hidden Album')] }
-      let(:blob) { collection_blob(albums, hidden: hidden) }
+      let(:blob) { collection_blob(albums, hidden: hidden, hidden_last_token: 'hidden-tok') }
 
       it 'leaves them out' do
         expect(items.keys).to eq(['a100'])
@@ -287,8 +315,8 @@ RSpec.describe BandcampDlRb::Client do
       end
       let(:options) { { include_hidden: true } }
 
-      it 'still finds the visible items' do
-        expect(items.keys).to include('a100')
+      it 'still finds the visible and hidden items' do
+        expect(items.keys).to contain_exactly('a100', 'a300')
       end
     end
 
@@ -359,8 +387,6 @@ RSpec.describe BandcampDlRb::Client do
 
     # Bandcamp's cursor advances by less than a page, so consecutive pages overlap.
     context 'when pages overlap' do
-      subject(:client) { described_class.new(identity, page_size: page_size) }
-
       let(:cursor_step) { 20 }
       let(:total_items) { 172 }
       let(:page_size) { BandcampDlRb::DEFAULT_PAGE_SIZE }
@@ -393,14 +419,37 @@ RSpec.describe BandcampDlRb::Client do
         expect(items.keys).to include(item_key(all_items.last))
       end
 
-      it 'asks for the configured page size' do
-        items
-        expect(requested_counts).to all(eq(page_size))
-      end
-
       it 'defaults the page size' do
         items
         expect(requested_counts).to all(eq(BandcampDlRb::DEFAULT_PAGE_SIZE))
+      end
+
+      context 'with a configured page size' do
+        subject(:client) { described_class.new(identity, page_size: page_size) }
+
+        let(:page_size) { 40 }
+
+        it 'asks for that many per page' do
+          items
+          expect(requested_counts).to all(eq(40))
+        end
+      end
+
+      context 'when the server never runs out of pages' do
+        before do
+          stub_const('BandcampDlRb::Client::MAX_PAGES', 3)
+          page = 0
+          stub_request(:post, BandcampDlRb::COLLECTION_ITEMS_URL).to_return do
+            page += 1
+            response = page_response(all_items.first(3), more_available: page < 10, last_token: "tok-#{page}")
+            { body: JSON.generate(response) }
+          end
+        end
+
+        it 'stops at the page cap' do
+          items
+          expect(a_request(:post, BandcampDlRb::COLLECTION_ITEMS_URL)).to have_been_made.times(3)
+        end
       end
 
       context 'when the cursor stops advancing' do
@@ -462,6 +511,7 @@ RSpec.describe BandcampDlRb::Client do
     let(:reader_method) { :fetch_collection_items }
 
     it_behaves_like 'a JSON API reader'
+    it_behaves_like 'a paged collection request'
   end
 
   describe '#fetch_hidden_items' do
@@ -472,6 +522,7 @@ RSpec.describe BandcampDlRb::Client do
     let(:reader_method) { :fetch_hidden_items }
 
     it_behaves_like 'a JSON API reader'
+    it_behaves_like 'a paged collection request'
   end
 
   describe '#parse_tralbum' do
@@ -500,6 +551,14 @@ RSpec.describe BandcampDlRb::Client do
       let(:html) { tralbum_page(artist: 'Aphex Twin', title: 'Windowlicker', id: 123_456, item_type: 'track') }
 
       it { expect(parsed['tralbum_type']).to eq('t') }
+    end
+
+    context 'with a single-quoted attribute' do
+      let(:html) do
+        %(<div data-tralbum='{"artist":"Radiohead","current":{"title":"Amnesiac"},"id":7,"item_type":"album"}'></div>)
+      end
+
+      it { expect(parsed['item_title']).to eq('Amnesiac') }
     end
 
     context 'without a tralbum attribute' do
@@ -533,7 +592,7 @@ RSpec.describe BandcampDlRb::Client do
       it { is_expected.to eq(items['p403398974']) }
     end
 
-    context 'with a matching physical item' do
+    context 'with a matching track' do
       let(:tralbum) { { 'tralbum_id' => 1_188_310_021, 'tralbum_type' => 't' } }
 
       it { is_expected.to eq(items['i390012675']) }
@@ -557,10 +616,17 @@ RSpec.describe BandcampDlRb::Client do
       it { is_expected.to be_nil }
     end
 
-    context 'with a tralbum id that is not a sale id' do
-      it 'does not key on it' do
-        expect(items.keys).not_to include('a1546900568')
+    # A tralbum id is not a sale id: an entry whose key happens to spell
+    # "a<tralbum id>" is a different purchase.
+    context 'with another purchase keyed like the tralbum id' do
+      subject(:found) { client.find_item_in_collection({ 'a1546900568' => decoy }.merge(items), tralbum) }
+
+      let(:decoy) do
+        sale_item(id: 1_546_900_568, artist: 'Other', title: 'Other', 'tralbum_id' => 1, 'tralbum_type' => 'a')
       end
+      let(:tralbum) { { 'tralbum_id' => 1_546_900_568, 'tralbum_type' => 'a' } }
+
+      it { is_expected.to eq(items['p403398974']) }
     end
   end
 

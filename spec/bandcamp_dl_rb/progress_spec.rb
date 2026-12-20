@@ -18,6 +18,9 @@ class FakeTerminal
 
   def print(data)
     @mutex.synchronize { @output << data }
+    # Hand over the GVL between writes, so a renderer that paints without a
+    # lock of its own gets its escape sequences interleaved.
+    Thread.pass
   end
 
   # rubocop:disable RSpec/Output -- a stand-in for a terminal, not spec output
@@ -448,8 +451,14 @@ RSpec.describe BandcampDlRb::Progress do
         progress.close
       end
 
-      it 'survives without raising' do
-        expect(terminal.output).to end_with("\e[J")
+      it 'draws every download' do
+        expect(terminal.output).to include(*Array.new(8) { |i| "Album #{i}" })
+      end
+
+      # Rewinding too little strands rows on screen; too much eats the
+      # scrollback above the bars.
+      it 'erases exactly the rows it painted' do
+        expect(terminal.rewinds.sum).to eq(terminal.lines.length)
       end
     end
   end
