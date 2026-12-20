@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class FrozenClock
-  def initialize(now = Process.clock_gettime(Process::CLOCK_MONOTONIC))
+  def initialize(now = 1000.0)
     @now = now
   end
 

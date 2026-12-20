@@ -66,6 +66,20 @@ RSpec.describe BandcampDlRb::Progress do
     block_positions << terminal.line[/\[(.*)\]/, 1]
   end
 
+  describe 'the frozen clock' do
+    context 'when the real clock sits just below a power of two' do
+      before do
+        allow(Process).to receive(:clock_gettime).and_call_original
+        allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(255.014985014985)
+      end
+
+      it 'advances by exactly the interval ticked' do
+        started = clock.now
+        expect(clock.advance(1.0).now - started).to eq(1.0)
+      end
+    end
+  end
+
   describe '#enabled?' do
     subject(:enabled) { progress.enabled? }
 
