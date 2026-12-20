@@ -446,12 +446,32 @@ module BandcampDlRb
     # Staged so a failed extraction leaves the album as it was. Extraction still
     # refuses to overwrite, so duplicate entry names fail instead of clobbering.
     def self.refresh_from_zip(tmp_file, album_dir, encoding)
-      Dir.mktmpdir('.refresh-', album_dir) do |staging|
+      written = Dir.mktmpdir('.refresh-', album_dir) do |staging|
         extract_entries(tmp_file, album_dir, staging, encoding)
         Dir.children(staging).each { |name| File.rename(File.join(staging, name), File.join(album_dir, name)) }
       end
-      # A zip kept by an earlier run is superseded by the tracks just written.
-      FileUtils.rm_f(File.join(album_dir, zip_name(album_dir)))
+      kept_zip = File.join(album_dir, zip_name(album_dir))
+      FileUtils.rm_f(kept_zip) if superseded_zip?(kept_zip, written, encoding)
+    end
+
+    # A kept zip may be the only copy of a format this refresh did not write.
+    def self.superseded_zip?(zip_path, written, encoding)
+      fresh = audio_extensions(written)
+      !fresh.empty? && (audio_extensions(zip_basenames(zip_path, encoding)) - fresh).empty?
+    end
+
+    def self.audio_extensions(names)
+      names.grep(AUDIO_EXTENSIONS) { |name| File.extname(name).downcase }.uniq
+    end
+
+    # An unreadable zip holds nothing worth keeping.
+    def self.zip_basenames(path, encoding)
+      Zip::File.open(path) do |zip|
+        zip.filter_map { |entry| entry_basename(entry.name, encoding) }
+           .select { |name| extractable_entry?(name) }
+      end
+    rescue Zip::Error
+      []
     end
 
     def self.extract_entries(tmp_file, album_dir, target_dir, encoding)

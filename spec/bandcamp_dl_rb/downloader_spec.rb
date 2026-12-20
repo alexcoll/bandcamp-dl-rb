@@ -391,6 +391,8 @@ RSpec.describe BandcampDlRb::Downloader do
       context 'with unzip disabled' do
         let(:extra) { { unzip: false } }
 
+        it { is_expected.to eq(:downloaded) }
+
         it 'keeps the archive under the album name' do
           outcome
           expect(File).to exist(File.join(album_dir, 'Kid A.zip'))
@@ -458,6 +460,46 @@ RSpec.describe BandcampDlRb::Downloader do
         File.write(File.join(album_dir, 'Kid A.zip'), 'stale')
         outcome
         expect(File).not_to exist(File.join(album_dir, 'Kid A.zip'))
+      end
+
+      context 'when the old zip is unreadable and no audio is extracted' do
+        let(:archive) { zip_bytes('01 Track.opus' => 'new') }
+
+        it 'keeps the zip' do
+          File.write(File.join(album_dir, 'Kid A.zip'), 'stale')
+          outcome
+          expect(File.read(File.join(album_dir, 'Kid A.zip'))).to eq('stale')
+        end
+      end
+
+      context 'with a zip kept by an earlier --no-unzip run' do
+        let(:kept_zip) { File.join(album_dir, 'Kid A.zip') }
+        let(:kept_bytes) { zip_bytes('01 Track.flac' => 'old', '__MACOSX/._01 Track.mp3' => 'junk') }
+
+        before { File.binwrite(kept_zip, kept_bytes) }
+
+        it 'removes it once the same format is extracted' do
+          outcome
+          expect(File).not_to exist(kept_zip)
+        end
+
+        context 'when the refresh is in another format' do
+          let(:archive) { zip_bytes('01 Track.mp3' => 'new') }
+
+          it 'keeps it' do
+            outcome
+            expect(File.binread(kept_zip)).to eq(kept_bytes.b)
+          end
+        end
+
+        context 'when the new archive holds no usable audio' do
+          let(:archive) { zip_bytes('01 Track.opus' => 'new', 'cover.jpg' => 'art') }
+
+          it 'keeps it' do
+            outcome
+            expect(File.binread(kept_zip)).to eq(kept_bytes.b)
+          end
+        end
       end
 
       it 'keeps the existing cover' do
@@ -1025,6 +1067,21 @@ RSpec.describe BandcampDlRb::Downloader do
       end
     end
 
+    context 'when a forced extraction fails' do
+      let(:extra) { { force: true } }
+      let(:kept_zip) { File.join(dest, "#{File.basename(dest)}.zip") }
+
+      before do
+        File.write(kept_zip, 'kept')
+        write_zip('01 Track.flac' => 'new', 'CD2/01 Track.flac' => 'clash')
+      end
+
+      it 'leaves a kept zip alone' do
+        extracted
+        expect(File.read(kept_zip)).to eq('kept')
+      end
+    end
+
     context 'with a nested track and cover' do
       before do
         write_zip(
@@ -1310,6 +1367,8 @@ RSpec.describe BandcampDlRb::Downloader do
         FileUtils.mkdir_p(album_dir)
         write_zip_at(file)
       end
+
+      it { is_expected.to be true }
 
       it 'keeps the archive' do
         placed

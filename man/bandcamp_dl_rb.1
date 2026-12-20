@@ -162,10 +162,15 @@ flag decides when the collection is exhausted, so this never truncates the
 result.
 .TP
 .B \-\-force
-Re-download even if the album already exists, replace its tracks, and refresh
-the
+Re-download even if the album already exists, and refresh the
 .B album.json
 sidecar.
+Only files with the same name are replaced: tracks in another format or since
+renamed on Bandcamp stay, and with
+.B \-\-no\-unzip
+extracted tracks are not touched.
+A ZIP archive saved earlier is removed after a successful extraction, unless it
+holds an audio format that was not just extracted.
 If the new archive cannot be extracted, the existing tracks are left as they
 were, the archive is kept in the album folder, and the album is counted as
 failed.
