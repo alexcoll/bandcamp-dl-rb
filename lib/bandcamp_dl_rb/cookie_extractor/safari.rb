@@ -6,7 +6,6 @@ module BandcampDlRb
       COOKIES_FILE = 'Cookies.binarycookies'
       MAGIC = 'cook'
       IDENTITY = 'identity'
-      HOST_HINT = 'bandcamp.com'
       MODERN_CONTAINER = 'Library/Containers/com.apple.Safari/Data/Library/Cookies'
       LEGACY_PATH = 'Library/Cookies'
 
@@ -125,7 +124,11 @@ module BandcampDlRb
       end
 
       def identity_cookie?(cookie)
-        cookie[:name] == IDENTITY && cookie[:url].to_s.include?(HOST_HINT)
+        cookie[:name] == IDENTITY && BandcampDlRb.bc_host?(host_of(cookie[:url]))
+      end
+
+      def host_of(url)
+        url.to_s.downcase[%r{\A(?:https?://)?([^/:]*)}, 1]
       end
     end
   end

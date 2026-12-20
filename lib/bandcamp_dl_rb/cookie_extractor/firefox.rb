@@ -7,7 +7,7 @@ module BandcampDlRb
     class Firefox
       COOKIE_DB = 'cookies.sqlite'
       IDENTITY_SQL = "SELECT value FROM moz_cookies WHERE name = 'identity' " \
-                     "AND host LIKE '%bandcamp.com%' LIMIT 1"
+                     "AND (host = 'bandcamp.com' OR host LIKE '%.bandcamp.com') LIMIT 1"
 
       # Relative to the home directory. Flatpak installs may use either layout;
       # Snap installs ignore the XDG one.
@@ -54,7 +54,21 @@ module BandcampDlRb
       private
 
       def profiles
-        profile_roots.flat_map { |root| Dir.glob(File.join(root, '*')) }
+        found = profile_roots.flat_map do |root|
+          Dir.glob('*', base: root).map { |name| File.join(root, name) }
+        end
+        found.sort_by.with_index { |profile, index| [-last_written(profile).to_r, index] }
+      end
+
+      def last_written(profile)
+        database = cookie_path_for(profile)
+        [modified_at(database), modified_at("#{database}-wal")].max
+      end
+
+      def modified_at(file)
+        File.mtime(file)
+      rescue SystemCallError
+        Time.at(0)
       end
 
       def profile_roots

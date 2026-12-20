@@ -51,6 +51,20 @@ RSpec.describe BandcampDlRb::CookieExtractor::CookiesFile do
       it { is_expected.to be_nil }
     end
 
+    %w[.evilbandcamp.com bandcamp.com.attacker.example].each do |host|
+      context "with an identity cookie on #{host}" do
+        let(:cookie_lines) { [BandcampFixtures.cookie_line('identity', 'look-alike', host: host)] }
+
+        it { is_expected.to be_nil }
+      end
+    end
+
+    context 'with an identity cookie on a Bandcamp subdomain' do
+      let(:cookie_lines) { [BandcampFixtures.cookie_line('identity', 'sub', host: 'www.bandcamp.com')] }
+
+      it { is_expected.to eq('sub') }
+    end
+
     context 'with an empty file' do
       let(:cookie_lines) { [] }
 
@@ -164,6 +178,46 @@ RSpec.describe BandcampDlRb::CookieExtractor::TempCopy do
     end
   end
 
+  describe '.create when interrupted or outpaced' do
+    subject(:copy_dir) { described_class.create(src, 'bc_temp_copy_race_') }
+
+    include_context 'with a temporary directory'
+
+    let(:src) { File.join(dest, 'cookies.sqlite') }
+    let(:scratch) { File.join(dest, 'tmp').tap { |dir| Dir.mkdir(dir) } }
+
+    before do
+      File.binwrite(src, 'db bytes')
+      File.binwrite("#{src}-wal", 'wal bytes')
+      allow(Dir).to receive(:tmpdir).and_return(scratch)
+    end
+
+    context 'with an interrupt during the copy' do
+      before do
+        allow(File).to receive(:binread).and_call_original
+        allow(File).to receive(:binread).with("#{src}-wal").and_raise(Interrupt)
+      end
+
+      it 'passes the interrupt on and leaves no temp dir behind', :aggregate_failures do
+        expect { copy_dir }.to raise_error(Interrupt)
+        expect(Dir.children(scratch)).to be_empty
+      end
+    end
+
+    context 'with a database that never stops changing' do
+      before do
+        allow(File).to receive(:binread).and_wrap_original do |read, path|
+          read.call(path).tap { File.write(src, '.', mode: 'a') if path == src }
+        end
+      end
+
+      it 'gives up and leaves no temp dir behind', :aggregate_failures do
+        expect { copy_dir }.to raise_error(/kept changing/)
+        expect(Dir.children(scratch)).to be_empty
+      end
+    end
+  end
+
   describe '.cleanup' do
     subject(:removed) { described_class.cleanup(dir) }
 
@@ -256,6 +310,18 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
       db.execute('INSERT INTO moz_cookies (name, value, host) VALUES (?, ?, ?)', [name, value, host])
     end
 
+    def last_written(profile, seconds_ago, file: described_class::COOKIE_DB)
+      time = Time.now - seconds_ago
+      File.utime(time, time, File.join(dest, profile, file))
+    end
+
+    def log_in_profile(name, value, seconds_ago:)
+      db = build_profile(name)
+      add_cookie(db, name: 'identity', value: value)
+      db.close
+      last_written(name, seconds_ago)
+    end
+
     context 'with a single profile holding the cookie' do
       it 'returns the value' do
         db = build_profile('abc.default-release')
@@ -267,7 +333,7 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
     end
 
     context 'with several profiles' do
-      it 'uses the first one holding a cookie' do
+      it 'passes over one without the cookie' do
         first = build_profile('one.default')
         add_cookie(first, name: 'session', value: 'x', host: '.example.com')
         first.close
@@ -277,6 +343,75 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
         second.close
 
         expect(identity).to eq('FF-VALUE-456')
+      end
+    end
+
+    context 'with several logged-in profiles' do
+      before do
+        log_in_profile('a.leftover', 'LEFTOVER', seconds_ago: 3600)
+        log_in_profile('z.live', 'LIVE', seconds_ago: 60)
+      end
+
+      it { is_expected.to eq('LIVE') }
+    end
+
+    context 'with the latest write still in a WAL' do
+      let(:db) { build_profile('z.live') }
+
+      before do
+        log_in_profile('a.other', 'OTHER', seconds_ago: 600)
+        db.execute('PRAGMA journal_mode=WAL')
+        add_cookie(db, name: 'identity', value: 'LIVE')
+        last_written('z.live', 3600)
+        last_written('z.live', 60, file: "#{described_class::COOKIE_DB}-wal")
+      end
+
+      after { db.close }
+
+      it { is_expected.to eq('LIVE') }
+    end
+
+    %w[.evilbandcamp.com bandcamp.com.attacker.example].each do |host|
+      context "with the cookie only on #{host}" do
+        before do
+          db = build_profile('abc.default-release')
+          add_cookie(db, name: 'identity', value: 'look-alike', host: host)
+          db.close
+        end
+
+        it { is_expected.to be_nil }
+      end
+    end
+
+    ['bandcamp.com', 'www.bandcamp.com'].each do |host|
+      context "with the cookie on #{host}" do
+        before do
+          db = build_profile('abc.default-release')
+          add_cookie(db, name: 'identity', value: 'FOUND', host: host)
+          db.close
+        end
+
+        it { is_expected.to eq('FOUND') }
+      end
+    end
+
+    ['cfg[work]', 'cfg{work}'].each do |name|
+      context "with a profile root named #{name}" do
+        subject(:identity) { described_class.find(File.join(dest, name)) }
+
+        before { log_in_profile("#{name}/abc.default-release", 'FOUND', seconds_ago: 0) }
+
+        it { is_expected.to eq('FOUND') }
+      end
+    end
+
+    context 'when opening the copy' do
+      before { log_in_profile('abc.default-release', 'FOUND', seconds_ago: 0) }
+
+      it 'asks SQLite for a read-only handle' do
+        allow(SQLite3::Database).to receive(:new).and_call_original
+        identity
+        expect(SQLite3::Database).to have_received(:new).with(end_with('cookies.sqlite'), readonly: true)
       end
     end
 
@@ -342,6 +477,20 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
         db.execute('PRAGMA wal_autocheckpoint=0')
       end
 
+      def main_file_only(sql)
+        main_only = File.join(dest, 'main-only.sqlite')
+        FileUtils.cp(cookie_db, main_only)
+        copy = SQLite3::Database.new(main_only, readonly: true)
+        copy.get_first_value(sql).tap { copy.close }
+      end
+
+      def after_read(number)
+        reads = 0
+        allow(File).to receive(:binread).and_wrap_original do |read, path|
+          read.call(path).tap { yield if (reads += 1) == number }
+        end
+      end
+
       context 'with a fresh login only in the WAL' do
         before do
           switch_to_wal
@@ -349,12 +498,7 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
         end
 
         it 'has a main file without the row' do
-          main_only = File.join(dest, 'main-only.sqlite')
-          FileUtils.cp(cookie_db, main_only)
-          copy = SQLite3::Database.new(main_only, readonly: true)
-
-          expect(copy.get_first_value('SELECT COUNT(*) FROM moz_cookies')).to eq(0)
-          copy.close
+          expect(main_file_only('SELECT COUNT(*) FROM moz_cookies')).to eq(0)
         end
 
         it 'returns the value' do
@@ -384,6 +528,10 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
           db.execute("UPDATE moz_cookies SET value = 'FRESH'")
         end
 
+        it 'has a main file holding the older value' do
+          expect(main_file_only('SELECT value FROM moz_cookies')).to eq('STALE')
+        end
+
         it 'returns the newer value' do
           expect(identity).to eq('FRESH')
         end
@@ -396,6 +544,10 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
           db.execute('DELETE FROM moz_cookies')
         end
 
+        it 'has a main file still logged in' do
+          expect(main_file_only('SELECT value FROM moz_cookies')).to eq('LOGGED-OUT')
+        end
+
         it { is_expected.to be_nil }
       end
 
@@ -406,8 +558,54 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
           db.close
         end
 
+        it 'has no WAL file left' do
+          expect(File).not_to exist("#{cookie_db}-wal")
+        end
+
         it 'returns the value' do
           expect(identity).to eq('CHECKPOINTED')
+        end
+      end
+
+      context 'with a half-written last change in the WAL' do
+        before do
+          switch_to_wal
+          add_cookie(db, name: 'identity', value: 'OLD')
+          db.execute("UPDATE moz_cookies SET value = 'NEW'")
+          wal = File.binread("#{cookie_db}-wal")
+          allow(File).to receive(:binread).and_call_original
+          allow(File).to receive(:binread).with("#{cookie_db}-wal").and_return(wal[0...-100])
+        end
+
+        it { is_expected.to eq('OLD') }
+      end
+
+      context 'with a checkpoint while the files are being copied' do
+        before do
+          add_cookie(db, name: 'identity', value: 'STALE')
+          switch_to_wal
+          db.execute("UPDATE moz_cookies SET value = 'FRESH'")
+        end
+
+        it 'returns the value that was only in the WAL' do
+          after_read(1) { db.execute('PRAGMA wal_checkpoint(TRUNCATE)') }
+          expect(identity).to eq('FRESH')
+        end
+
+        it 'returns a value written just before the checkpoint' do
+          after_read(1) do
+            db.execute("UPDATE moz_cookies SET value = 'NEWEST'")
+            db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+          end
+          expect(identity).to eq('NEWEST')
+        end
+
+        it 'drops an already copied WAL if Firefox then closes' do
+          after_read(2) do
+            db.execute("UPDATE moz_cookies SET value = 'NEWEST'")
+            db.close
+          end
+          expect(identity).to eq('NEWEST')
         end
       end
     end
@@ -424,10 +622,8 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
         allow(Dir).to receive(:home).and_return(dest)
       end
 
-      def log_in(root, value)
-        db = build_profile(File.join(root, 'abc.default-release'))
-        add_cookie(db, name: 'identity', value: value)
-        db.close
+      def log_in(root, value, seconds_ago: 0)
+        log_in_profile(File.join(root, 'abc.default-release'), value, seconds_ago: seconds_ago)
       end
 
       [
@@ -452,13 +648,19 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
         it { is_expected.to eq('CUSTOM') }
       end
 
-      context 'with logins under both the XDG and legacy roots' do
-        before do
-          log_in('.mozilla/firefox', 'LEGACY')
-          log_in('.config/mozilla/firefox', 'XDG')
-        end
+      [
+        ['.config/mozilla/firefox', '.mozilla/firefox'],
+        ['.mozilla/firefox', '.config/mozilla/firefox'],
+        ['.mozilla/firefox', 'snap/firefox/common/.mozilla/firefox']
+      ].each do |leftover, live|
+        context "with a leftover login in ~/#{leftover} and a live one in ~/#{live}" do
+          before do
+            log_in(leftover, 'LEFTOVER', seconds_ago: 3600)
+            log_in(live, 'LIVE', seconds_ago: 60)
+          end
 
-        it { is_expected.to eq('XDG') }
+          it { is_expected.to eq('LIVE') }
+        end
       end
 
       context 'with an XDG profile that is not logged in' do
@@ -619,6 +821,22 @@ RSpec.describe BandcampDlRb::CookieExtractor::Safari do
       let(:data) { build_file([build_cookie('https://other.example', 'identity', 'UNUSED')]) }
 
       it { is_expected.to be_nil }
+    end
+
+    %w[.evilbandcamp.com bandcamp.com.attacker.example].each do |host|
+      context "with an identity cookie on #{host}" do
+        let(:data) { build_file([build_cookie(host, 'identity', 'UNUSED')]) }
+
+        it { is_expected.to be_nil }
+      end
+    end
+
+    ['.bandcamp.com', 'bandcamp.com', 'www.bandcamp.com'].each do |host|
+      context "with the bare domain #{host}" do
+        let(:data) { build_file([build_cookie(host, 'identity', 'SAFARI-IDENTITY')]) }
+
+        it { is_expected.to eq('SAFARI-IDENTITY') }
+      end
     end
 
     context 'with a bandcamp cookie that is not the identity cookie' do

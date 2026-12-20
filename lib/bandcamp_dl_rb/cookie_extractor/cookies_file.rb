@@ -21,7 +21,7 @@ module BandcampDlRb
         return nil unless fields.length >= 7
 
         _domain, _flag, _path, _secure, _expires, name, value = fields
-        value if name == 'identity' && fields[0].include?('bandcamp.com')
+        value if name == 'identity' && BandcampDlRb.bc_host?(fields[0].downcase)
       end
     end
   end
