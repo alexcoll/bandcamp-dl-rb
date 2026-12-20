@@ -2,14 +2,10 @@
 
 module BandcampDlRb
   class Progress
-    # A single in-flight download. Owns its byte count and throughput estimate;
-    # the shared renderer reads these under its own lock, so nothing here is
-    # synchronized on its own.
+    # Not thread-safe: the renderer accesses entries under its own lock.
     class Entry
       def initialize(label:, total:)
         @label = label
-        # A reported size of 0 is not a real target, and dividing by it would
-        # make the bar nonsense; treat it as unknown.
         @total = total&.positive? ? total : nil
         @current = 0
         @started_at = monotonic
@@ -19,9 +15,7 @@ module BandcampDlRb
 
       attr_reader :label, :total, :current
 
-      # Clamped: the size Bandcamp reports is rounded to one decimal, so a
-      # transfer can legitimately run slightly past it. Showing 103% would
-      # look like a bug.
+      # Bandcamp rounds sizes, so a transfer can run slightly past the total.
       def ratio
         return 0.0 unless @total
 
@@ -40,8 +34,6 @@ module BandcampDlRb
         @current += bytes
       end
 
-      # Rewinds to zero for a retry, discarding the throughput history, which
-      # described a transfer that no longer exists.
       def reset
         @current = 0
         @samples = []
@@ -49,10 +41,6 @@ module BandcampDlRb
         @painted_at = nil
       end
 
-      # Marks the entry as freshly painted, resampling throughput. Called once
-      # per repaint rather than per chunk: chunk sizes vary with network
-      # conditions, and a windowed average over a few seconds is what keeps
-      # the displayed rate from flickering.
       def painted!
         @painted_at = monotonic
         now = @painted_at

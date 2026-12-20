@@ -5,19 +5,43 @@ require 'tmpdir'
 
 module BandcampDlRb
   class CookieExtractor
-    # Creates and cleans up private temp copies of browser cookie DBs.
     module TempCopy
       FILE_NAME = 'cookies.sqlite'
+      COPY_ATTEMPTS = 3
 
-      # Returns the path to a directory holding a private 0600 copy of src.
       def self.create(src, prefix)
         dir = Dir.mktmpdir(prefix)
-        tmp = File.join(dir, FILE_NAME)
-        File.open(tmp, 'wb', 0o600) { |f| f.write(File.binread(src)) }
+        copy_consistently(src, File.join(dir, FILE_NAME))
+        complete = true
         dir
+      ensure
+        cleanup(dir) unless complete
       end
 
-      # Removes a temp directory created by .create, if any.
+      # An unchanged database means no checkpoint ran while its WAL was copied.
+      def self.copy_consistently(src, tmp)
+        COPY_ATTEMPTS.times do
+          copy(src, tmp)
+          copy_wal(src, tmp)
+          return if File.binread(src) == File.binread(tmp)
+        end
+        raise "#{src} kept changing while being copied"
+      end
+
+      # Uncheckpointed writes exist only in the -wal file. SQLite rebuilds -shm itself.
+      def self.copy_wal(src, tmp)
+        FileUtils.rm_f("#{tmp}-wal")
+        copy("#{src}-wal", "#{tmp}-wal")
+      rescue Errno::ENOENT
+        # No log: the browser is closed, or has just checkpointed it.
+      end
+
+      def self.copy(src, dest)
+        data = File.binread(src)
+        File.open(dest, 'wb', 0o600) { |f| f.write(data) }
+      end
+      private_class_method :copy_consistently, :copy_wal, :copy
+
       def self.cleanup(dir)
         FileUtils.rm_rf(dir) if dir
       end

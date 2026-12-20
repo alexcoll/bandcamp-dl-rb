@@ -40,9 +40,7 @@ jobs:
           bundler-cache: true
 
       - name: Run RSpec
-        # Parity specs run as their own jobs below. They check artifacts
-        # against the parser and are identical across Ruby versions, so
-        # running them here would repeat the same failure three times.
+        # Parity specs have their own jobs; they are identical across Ruby versions.
         run: bundle exec rspec --tag ~parity
 
   manpage:

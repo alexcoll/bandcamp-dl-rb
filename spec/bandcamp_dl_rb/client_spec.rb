@@ -2,9 +2,6 @@
 
 require_relative '../spec_helper'
 
-# collection_summary, fetch_collection_items and fetch_hidden_items differ
-# only in their arguments and endpoint; all three post JSON, unwrap the reply
-# and answer nil when anything goes wrong. One set of examples covers all three.
 RSpec.shared_examples 'a JSON API reader' do
   subject(:parsed) { client.public_send(reader_method, *reader_args) }
 
@@ -36,13 +33,10 @@ RSpec.describe BandcampDlRb::Client do
   let(:username) { 'testuser' }
   let(:profile_url) { 'https://bandcamp.com/testuser' }
 
-  # Extra arguments for the shared example below; #get takes only a url.
   let(:sending_args) { [] }
 
   include BandcampFixtures
 
-  # The cookie must only ever ride along to a host Bandcamp owns; leaking it
-  # to a redirect target would hand the session to whoever controls that host.
   shared_examples 'an unauthenticated request' do
     it 'omits the Cookie header' do
       client.public_send(sending_method, url, *sending_args)
@@ -266,11 +260,7 @@ RSpec.describe BandcampDlRb::Client do
     end
 
     context 'when hidden items are requested but the profile page is missing one' do
-      # A hidden item's download URL lives in collection_data['redownload_urls']
-      # -- the same map visible items use. hidden_data carries no URL map at
-      # all, verified against live pagedata, so there is no hidden-specific map
-      # to read from. A phantom entry here would be ignored by merge_hidden_items
-      # and make this example look like it covers a path that does not exist.
+      # Live pagedata has no URL map under hidden_data.
       let(:hidden) { [sale_item(id: 300, artist: 'Hidden Artist', title: 'Hidden Album')] }
       let(:blob) { collection_blob(albums, hidden: hidden) }
       let(:options) { { include_hidden: true } }
@@ -290,8 +280,7 @@ RSpec.describe BandcampDlRb::Client do
     end
 
     context 'when the hidden item count is null' do
-      # Bandcamp omits the count on a profile whose hidden list has never been
-      # paginated; the walk must not treat a nil count as "no hidden items".
+      # Bandcamp omits the count if the hidden list was never paginated.
       let(:hidden) { [sale_item(id: 300, artist: 'Hidden Artist', title: 'Hidden Album')] }
       let(:blob) do
         collection_blob(albums, hidden: hidden).tap { |b| b['hidden_data']['item_count'] = nil }
@@ -368,12 +357,7 @@ RSpec.describe BandcampDlRb::Client do
       end
     end
 
-    # Bandcamp's collection endpoint treats `count` as a page size but advances
-    # its cursor by a fixed step, so a 100-item page yields only a handful of
-    # new items and the rest repeat the previous page. A client that budgets
-    # requests against the item count advertised on the profile page therefore
-    # burns that budget on duplicates and truncates the walk; the server's
-    # `more_available` flag is the only authoritative end-of-collection signal.
+    # Bandcamp's cursor advances by less than a page, so consecutive pages overlap.
     context 'when pages overlap' do
       subject(:client) { described_class.new(identity, page_size: page_size) }
 
@@ -386,8 +370,6 @@ RSpec.describe BandcampDlRb::Client do
       end
       let(:blob) { collection_blob([], last_token: 'tok-0') }
 
-      # One page as the real API serves it: a window of `page_size` items
-      # starting at the cursor, with the cursor then advanced by cursor_step.
       def page_from(offset)
         window = all_items[offset, page_size] || []
         next_offset = [offset + cursor_step, total_items].min
@@ -533,9 +515,6 @@ RSpec.describe BandcampDlRb::Client do
     end
   end
 
-  # A collection entry is keyed by sale item ("p403398974") while a Bandcamp
-  # page URL carries a tralbum id ("a1546900568"). The two keyspaces never
-  # overlap, so the lookup has to join on tralbum_id/tralbum_type.
   describe '#find_item_in_collection' do
     subject(:found) { client.find_item_in_collection(items, tralbum) }
 
@@ -579,8 +558,6 @@ RSpec.describe BandcampDlRb::Client do
     end
 
     context 'with a tralbum id that is not a sale id' do
-      # The old lookup built "a1546900568" and asked for that key, which can
-      # never be a collection key.
       it 'does not key on it' do
         expect(items.keys).not_to include('a1546900568')
       end

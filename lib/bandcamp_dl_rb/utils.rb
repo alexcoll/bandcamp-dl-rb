@@ -4,9 +4,7 @@ module BandcampDlRb
   module Utils
     module_function
 
-    # Replaces characters that are illegal in directory / file names on common
-    # filesystems so item titles can be used as paths. Dot/dotdot segments are
-    # neutralized so a title can never resolve above its parent directory.
+    # A title must never resolve above its parent directory.
     def sanitize_path(name)
       cleaned = name.gsub(%r{[/\\:*?"<>|]}, '-')
       cleaned = '-' if cleaned.match?(/\A[.\s]+\z/)
@@ -14,7 +12,6 @@ module BandcampDlRb
       trimmed.empty? ? '-' : trimmed
     end
 
-    # Formats a byte count as a short, human-readable string (e.g. 1.3 MB).
     def human_size(bytes)
       return '0 B' if bytes.nil? || bytes.zero?
 

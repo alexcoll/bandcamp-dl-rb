@@ -143,7 +143,14 @@ relevant profile directory on every OS.
 | OS      | Profile directory                                   |
 |---------|-----------------------------------------------------|
 | macOS   | `~/Library/Application Support/Firefox/Profiles/`   |
-| Linux   | `~/.mozilla/firefox/`                               |
+| Linux   | `$XDG_CONFIG_HOME/mozilla/firefox/` (default `~/.config/mozilla/firefox/`) |
+|         | `~/.mozilla/firefox/`                               |
+| Flatpak | `~/.var/app/org.mozilla.firefox/config/mozilla/firefox/` |
+|         | `~/.var/app/org.mozilla.firefox/.mozilla/firefox/`  |
+| Snap    | `~/snap/firefox/common/.mozilla/firefox/`           |
+
+All of these are searched, and if more than one profile is logged in, the one
+whose cookies changed most recently is used.
 
 > **Safari (macOS only):** Safari stores cookies in a macOS-specific binary
 > file. The script reads it in plaintext (no decryption needed) from the
@@ -155,10 +162,11 @@ relevant profile directory on every OS.
 > terminal app on, then restart it) or the cookie read is denied with
 > "Operation not permitted".
 >
-> Firefox keeps `cookies.sqlite` locked (with a WAL file) while it runs, so
-> the script copies the database to a temp file before reading it. This works
-> across all Firefox profiles — if you have several, each is checked until one
-> yields the `identity` cookie.
+> Firefox keeps `cookies.sqlite` locked while it runs, so the script copies the
+> database, along with its `-wal` file, to a temp directory before reading it.
+> That way a login you have only just made is picked up with Firefox still open.
+> This works across all Firefox profiles — if you have several, they are checked
+> from most to least recently used until one yields the `identity` cookie.
 
 Use `--browser firefox` or `--browser safari` to force one specifically.
 

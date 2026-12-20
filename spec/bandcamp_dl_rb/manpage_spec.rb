@@ -9,8 +9,6 @@ RSpec.describe 'man/bandcamp_dl_rb.1', :parity do
 
   let(:cli_help) { BandcampDlRb::CLI.parse_args([])[:parser].to_s }
 
-  # Extract the long options actually defined by the CLI's OptionParser, so
-  # this check cannot drift from the real option set.
   let(:cli_long_options) do
     cli_help.scan(/^\s*(?:-[A-Za-z], )?--([a-z][a-z0-9-]*)/).flatten.uniq.map { |name| "--#{name}" }
   end
@@ -36,8 +34,6 @@ RSpec.describe 'man/bandcamp_dl_rb.1', :parity do
   end
 
   context 'with the section layout' do
-    # One assertion rather than one example per section: these are all the
-    # same question ("did a section go missing?") asked about a fixed list.
     it 'carries every required section' do
       required = %w[NAME SYNOPSIS DESCRIPTION AUTHENTICATION OPTIONS
                     FORMATS EXAMPLES FILES] + ['EXIT STATUS']

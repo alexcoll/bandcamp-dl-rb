@@ -12,12 +12,8 @@ RSpec.describe BandcampDlRb::CLI do
 
   include_context 'with a temporary directory'
 
-  # Keep the startup cleanup away from the real cache directory.
   before { allow(BandcampDlRb::Downloader).to receive(:cleanup_old_partial_downloads) }
 
-  # --help and --version exit rather than returning. Swallow the SystemExit so
-  # the status and whatever was printed can be asserted on separately, one
-  # expectation at a time.
   def exit_status_from
     yield
     nil
@@ -173,8 +169,6 @@ RSpec.describe BandcampDlRb::CLI do
     context 'with neither flag' do
       let(:args) { ['--library', '/x', 'u'] }
 
-      # nil is the "use the default under the library root" sentinel, which is
-      # why write_state_file tests against false rather than truthiness.
       it { is_expected.to include(state_file: nil) }
     end
 
@@ -230,8 +224,6 @@ RSpec.describe BandcampDlRb::CLI do
 
       # .parse_args builds its own CLI writing to $stdout, so the banner is
       # captured through this instance instead.
-      # --help exits rather than returning, so the status has to be caught
-      # before anything else can be asserted about it.
       it 'exits successfully' do
         expect(exit_status_from { cli.parse_args(args) }.status).to eq(0)
       end
@@ -492,9 +484,6 @@ RSpec.describe BandcampDlRb::CLI do
     end
   end
 
-  # End-to-end runs through CLI#run, Client and the real HTTP stack, with only
-  # Bandcamp's own endpoints stubbed. These are the tests that would catch a
-  # wiring mistake between the option parser, the client and the downloader.
   describe 'end-to-end runs' do
     let(:profile_url) { 'https://bandcamp.com/testuser' }
     let(:collection_page) { pagedata_page(collection_blob(collection_items)) }
@@ -511,8 +500,7 @@ RSpec.describe BandcampDlRb::CLI do
       stub_request(:get, profile_url).to_return(body: collection_page)
     end
 
-    # BandcampDlRb.log writes with `warn`, so a faithful capture has to take
-    # over $stderr as well as the stream passed in as err:.
+    # BandcampDlRb.log writes with `warn`, not to the err: stream.
     def run_cli(argv)
       err_io = StringIO.new
       warnings = StringIO.new
@@ -596,7 +584,6 @@ RSpec.describe BandcampDlRb::CLI do
     context 'when running in items mode' do
       let(:received) { [] }
 
-      # Records [sale_item_id, unzip] for each album the run asks for.
       before do
         allow(BandcampDlRb::Downloader).to receive(:download_album) do |_client, item, *_a, **kwargs|
           received << [item['sale_item_id'], kwargs[:unzip]]
@@ -628,8 +615,6 @@ RSpec.describe BandcampDlRb::CLI do
       end
 
       describe 'progress bars' do
-        # The real renderer is kept so log lines still land in the captured
-        # stderr; only the two lifecycle calls are spied on.
         let(:renderer) { BandcampDlRb::Progress.current }
         # Building the client is outside the per-item rescue, so raising there
         # aborts the run the way a crash mid-sync would.
@@ -647,8 +632,6 @@ RSpec.describe BandcampDlRb::CLI do
             expect(renderer).to have_received(:enabled=).with(true)
           end
 
-          # The bars are drawn on stderr alongside the log, so they must be
-          # wiped before the summary or the cursor is left inside the block.
           it 'clears the block before the run ends' do
             run_cli(['--library', dest, '--items', 'a100', 'testuser'])
             expect(renderer).to have_received(:close)
@@ -695,8 +678,6 @@ RSpec.describe BandcampDlRb::CLI do
         expect(downloaded.map { |d| d[:key] }).to contain_exactly('a100', 'a200')
       end
 
-      # A filter matching nothing exits 1 -- already covered by the items-mode
-      # example above. Only the malformed-regex path is unique here.
       it 'exits with 1 on an invalid regex' do
         recording_downloader
         expect(run_cli(['--library', dest, '--filter', '[', 'testuser'])[:exit_code]).to eq(1)
@@ -743,8 +724,6 @@ RSpec.describe BandcampDlRb::CLI do
           expect(File.exist?(custom)).to be(true)
         end
 
-        # The library root is the only directory #run creates, so an explicit
-        # path elsewhere would raise ENOENT without this.
         it 'creates a missing parent directory' do
           expect(File.directory?(File.dirname(custom))).to be(true)
         end
@@ -767,7 +746,6 @@ RSpec.describe BandcampDlRb::CLI do
           expect(File.exist?(File.join(dest, '.bandcamp-sync.json'))).to be(false)
         end
 
-        # The flag suppresses bookkeeping, not the downloads themselves.
         it 'still downloads everything' do
           expect(downloaded.size).to eq(3)
         end
@@ -950,8 +928,6 @@ RSpec.describe BandcampDlRb::CLI do
     end
   end
 
-  # The mode flags are not mutually exclusive on the command line, so these pin
-  # down which source wins when several are given at once.
   describe '#fetch_items' do
     subject(:keys) { cli.send(:fetch_items, client, base_options.merge(mode_options)).keys }
 
@@ -1029,8 +1005,6 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
-    # The two "nothing found" paths below reach the same check from different
-    # sources: the collection comes back nil, a url lookup comes back {}.
     context 'when the collection is empty' do
       let(:collection) { [] }
 

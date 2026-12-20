@@ -2,12 +2,8 @@
 
 require 'simplecov'
 
-# The coverage floor describes the whole suite, so only enforce it on a full
-# run. A scoped run -- `rspec spec/bandcamp_dl_rb/manpage_spec.rb`, which the
-# manpage-parity CI job does -- never loads most of lib/, so the floor would
-# measure how few files that one spec happens to require rather than how well
-# the suite covers the code. ARGV holds the command line: no bare argument
-# means no path was scoped to.
+# A run scoped to a path loads only part of lib/, so enforce the coverage floor
+# on full runs only.
 scoped_run = ARGV.any? { |arg| !arg.start_with?('-') }
 
 SimpleCov.start do
