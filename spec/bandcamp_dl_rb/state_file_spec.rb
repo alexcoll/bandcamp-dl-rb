@@ -157,6 +157,23 @@ RSpec.describe BandcampDlRb::StateFile do
       Array.new(8) { |i| Thread.new { state.record(item_for(i), 'flac') } }.each(&:join)
       expect(described_class.load(path).count).to eq(8)
     end
+
+    context 'with save: false' do
+      before { state.record(item, 'flac', save: false) }
+
+      it 'does not write the file' do
+        expect(File).not_to exist(path)
+      end
+
+      it 'counts the album as downloaded' do
+        expect(state.downloaded?('a7')).to be(true)
+      end
+
+      it 'writes the entry on the next save' do
+        state.save
+        expect(stored['downloaded']).to have_key('a7')
+      end
+    end
   end
 
   describe '#save' do

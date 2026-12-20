@@ -279,7 +279,7 @@ bandcamp_dl_rb -l ~/Music/Bandcamp --cookie-file /path/to/cookies.txt \-u yourna
 .I ~/Music/Bandcamp/.bandcamp-sync.json
 State file recording every album downloaded, by Bandcamp item ID, with its
 artist, title, format and download time, plus the last sync time and username.
-It is saved after each album. An album is skipped if it is recorded here, or
+It is saved after each download. An album is skipped if it is recorded here, or
 if its usual folder already holds audio (it is then recorded). Failed and
 unavailable albums are not recorded. If the file cannot be read or written, the
 run stops before downloading. Remove an entry to download that album again.

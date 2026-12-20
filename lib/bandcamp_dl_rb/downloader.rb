@@ -184,7 +184,7 @@ module BandcampDlRb
       end
       return false unless album_exists?(album_dir)
 
-      state&.record(item, format)
+      state&.record(item, format, save: false)
       BandcampDlRb.log "  Skipping: #{label} (already exists)"
       true
     end

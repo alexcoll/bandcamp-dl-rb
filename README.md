@@ -420,10 +420,11 @@ Each album is checked in this order:
 3. Otherwise it's downloaded, and recorded once the download succeeds. Failed
    and unavailable albums aren't recorded, so the next run tries them again.
 
-The file is saved after each album, so a run that is interrupted keeps what it
-finished. `--force` ignores the record and downloads again. To get back a
-single album you deleted, remove its entry from the file. `--dry-run` reads the
-file, lists only the albums that would be downloaded, and doesn't change it.
+The file is saved after each download, so a run that is interrupted keeps what
+it finished. `--force` ignores the record and downloads again. To get back a
+single album you deleted, remove its entry from the file. `--dry-run` applies both
+checks, lists only the albums that would be downloaded, and doesn't change the
+file.
 
 If the file can't be read (for example, it isn't valid JSON) or can't be
 written, the run stops before downloading anything rather than ignore it and

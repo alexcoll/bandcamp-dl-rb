@@ -1122,6 +1122,32 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
+    context 'with a library that already holds one album' do
+      subject(:printed) { cli.send(:print_dry_run, client, items, 'flac', nil, library: dest) }
+
+      before do
+        FileUtils.mkdir_p(File.join(dest, 'Radiohead', 'Kid A'))
+        FileUtils.touch(File.join(dest, 'Radiohead', 'Kid A', '01.flac'))
+        allow(cli).to receive(:download_size_for).and_return(800_000) # rubocop:disable RSpec/SubjectStub -- the dry-run table is the subject here, not the probe
+        allow(BandcampDlRb).to receive(:log)
+      end
+
+      it 'leaves it out of the list' do
+        printed
+        expect(BandcampDlRb).not_to have_received(:log).with(/\[a1\]/)
+      end
+
+      it 'counts it as already in the library' do
+        printed
+        expect(BandcampDlRb).to have_received(:log).with('  1 already in the library')
+      end
+
+      it 'counts only the remaining item in the total' do
+        printed
+        expect(BandcampDlRb).to have_received(:log).with(/Total: 1 items/)
+      end
+    end
+
     context 'with a track item' do
       let(:items) do
         {

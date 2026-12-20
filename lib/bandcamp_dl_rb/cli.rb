@@ -311,7 +311,7 @@ module BandcampDlRb
 
     def finalize(client, options, items)
       if options[:dry_run]
-        print_dry_run(client, items, options[:format], @state)
+        print_dry_run(client, items, options[:format], @state, library: options[:library])
         return 0
       end
 
@@ -420,12 +420,18 @@ module BandcampDlRb
       @err.puts '     copy its value and pass it with: --cookie-file <raw-value>'
     end
 
-    def print_dry_run(client, items, format, state = nil)
+    def print_dry_run(client, items, format, state = nil, library: nil)
       BandcampDlRb.log "\n--- Dry Run ---"
       known, pending = items.partition { |key, _item| state&.downloaded?(key) }.map(&:to_h)
+      on_disk, pending = pending.partition { |_key, item| in_library?(item, library) }.map(&:to_h)
       total_line = print_dry_run_items(client, pending, format)
       BandcampDlRb.log "  #{known.length} already downloaded (in #{state.path})" if known.any?
+      BandcampDlRb.log "  #{on_disk.length} already in the library" if on_disk.any?
       BandcampDlRb.log "\nTotal: #{pending.length} items, #{total_line} would be downloaded"
+    end
+
+    def in_library?(item, library)
+      library && Downloader.album_exists?(Downloader.album_dir_for(item, library))
     end
 
     def print_dry_run_items(client, items, format)

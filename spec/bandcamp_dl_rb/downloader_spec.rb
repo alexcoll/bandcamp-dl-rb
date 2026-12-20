@@ -458,7 +458,14 @@ RSpec.describe BandcampDlRb::Downloader do
 
         it 'records the album' do
           outcome
-          expect(reloaded.downloaded?('a7')).to be(true)
+          expect(state.downloaded?('a7')).to be(true)
+        end
+
+        # A whole existing library goes through this path on the first run
+        # after upgrading; saving each one would rewrite the file N times.
+        it 'leaves the save to the end of the run' do
+          outcome
+          expect(File).not_to exist(state_path)
         end
       end
 

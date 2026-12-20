@@ -54,7 +54,7 @@ module BandcampDlRb
       @mutex.synchronize { @downloaded.size }
     end
 
-    def record(item, format)
+    def record(item, format, save: true)
       @mutex.synchronize do
         @downloaded[self.class.key_for(item)] = {
           'artist' => item['band_name'],
@@ -62,7 +62,7 @@ module BandcampDlRb
           'format' => format,
           'downloaded_at' => Time.now.iso8601
         }
-        write
+        write if save
       end
     end
 
