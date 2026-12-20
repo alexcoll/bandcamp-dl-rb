@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module BandcampDlRb
-  # Command-line interface: argument parsing and the top-level run loop.
   class CLI
     MAX_JOBS = 16
 
@@ -39,8 +38,6 @@ module BandcampDlRb
       new(out: out, err: err).run(argv)
     end
 
-    # Expose the OptionParser that defines the CLI options so callers (such as
-    # the completions generator) can introspect it without parsing ARGV.
     def self.option_parser(options = default_options)
       new.send(:build_parser, options)
     end
@@ -54,7 +51,6 @@ module BandcampDlRb
       options = parse_args(argv)
       return 1 unless valid_options?(options)
 
-      # Remove stale partial downloads from previous interrupted runs.
       BandcampDlRb::Downloader.cleanup_old_partial_downloads(options[:temp_dir])
 
       prepare_run(options)
@@ -67,9 +63,6 @@ module BandcampDlRb
 
       finalize(client, options, items)
     ensure
-      # Wipe the bars before anything else can write past them, so the cursor
-      # never ends up left inside the block. This sits on #run rather than
-      # #finalize so a failure between the two still tidies up after itself.
       Progress.current.close
     end
 
@@ -90,9 +83,6 @@ module BandcampDlRb
         valid_progress_interval?(options) && valid_mode?(options)
     end
 
-    # The username is given with -u/--username. A bare positional username is
-    # still accepted as a deprecated alias; this merges it into
-    # options[:username], warning about the old form and rejecting conflicts.
     def username_resolved?(options)
       positional = options[:positional_args]
       return true if positional.empty?
@@ -195,8 +185,6 @@ module BandcampDlRb
       items
     end
 
-    # Pick the item source by precedence: explicit URLs, then item IDs, then a
-    # regex filter, falling back to the whole collection.
     def fetch_items(client, options)
       return resolve_url_items(client, options) if options[:urls].any?
       return filter_collection_items(client, options) if options[:items]
@@ -314,10 +302,6 @@ module BandcampDlRb
       client.find_item_in_collection(cached_collection(client, username, options), tralbum)
     end
 
-    # Every --url in a run resolves against the same collection, and walking it
-    # costs several requests, so fetch it once per account rather than once per
-    # URL. Keyed on username and include_hidden so a single run that mixes
-    # neither still shares one fetch.
     def cached_collection(client, username, options)
       key = [username, options[:include_hidden]]
       @collection_cache ||= {}
@@ -340,8 +324,6 @@ module BandcampDlRb
       0
     end
 
-    # The OptionParser DSL's many opts.on/separator sends are an option
-    # declaration table, not logic complexity; AbcSize is not meaningful here.
     # rubocop:disable Metrics/AbcSize
     def build_parser(options)
       OptionParser.new do |opts|
@@ -522,9 +504,7 @@ module BandcampDlRb
       "#{item['band_name'] || 'Unknown Artist'} - #{item['item_title'] || 'Unknown Album'}"
     end
 
-    # nil means "use the default under the library root", false means the user
-    # opted out with --no-state-file. Only the explicit false disables the write,
-    # so the default still falls through.
+    # nil means the default path; only --no-state-file sets false.
     def state_file_disabled?(options)
       options[:state_file] == false
     end
@@ -537,8 +517,6 @@ module BandcampDlRb
       return if state_file_disabled?(options)
 
       state_file = state_file_path(options)
-      # The library root is created in #run, but an explicit --state-file may
-      # point somewhere else whose parent does not exist yet.
       FileUtils.mkdir_p(File.dirname(state_file))
       state = {
         'last_sync' => Time.now.iso8601,

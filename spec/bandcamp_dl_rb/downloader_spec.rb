@@ -2,10 +2,7 @@
 
 require_relative '../spec_helper'
 
-# Builds a zip archive by hand so entries can carry raw non-UTF-8 name bytes
-# with the UTF-8 general-purpose flag (bit 11) clear, which is what a
-# Shift-JIS/CP932 archive written on Japanese Windows looks like. rubyzip
-# always writes valid UTF-8 names, so it cannot produce this fixture.
+# Built by hand because rubyzip cannot write raw, unflagged non-UTF-8 names.
 module RawZipFixture
   LOCAL_FIXED = 30
   CENTRAL_FIXED = 46
@@ -50,12 +47,9 @@ module RawZipFixture
   end
 end
 
-# CP932 bytes, as written by Japanese Windows tooling.
 CP932_TRACK = "01 \x83e\x83X\x83g - \x83T\x83O\x83b\x83L.flac".b.freeze
 # CP437 bytes for a DOS-era accented title. 0xE9 is Theta, not e-acute.
 CP437_TRACK = "01 Caf\xe9 - Track.mp3".b.freeze
-# An archive of real, UTF-8-clean entries, served to the download code the way
-# Bandcamp would serve it.
 def zip_bytes(entries)
   buffer = Zip::OutputStream.write_buffer do |zip|
     entries.each do |name, body|
@@ -69,15 +63,10 @@ end
 RSpec.describe BandcampDlRb::Downloader do
   let(:client) { BandcampDlRb::Client.new('ident') }
 
-  # Baseline for the "leaves no bc temp dir behind" examples. let! snapshots
-  # this before each example runs, so the comparison is against the machine's
-  # starting state rather than an assumption that it began clean.
   let!(:bc_temp_dirs_before) { Dir.glob(File.join(described_class.default_temp_base, 'bc*')) }
 
   include RawZipFixture
 
-  # Guards the hand-rolled archive: a malformed fixture would make every
-  # encoding example below pass or fail for the wrong reason.
   describe 'the raw-encoding zip fixture' do
     include_context 'with a temporary directory'
 
@@ -309,9 +298,6 @@ RSpec.describe BandcampDlRb::Downloader do
       stub_request(:get, download_url).to_return(status: 200, body: archive)
     end
 
-    # A real archive served over a stubbed socket, so the download path under
-    # test is the one that runs in production: write_stream, zip detection,
-    # extraction and directory layout.
     context 'with a zip archive' do
       it { is_expected.to eq(:downloaded) }
 
@@ -373,7 +359,6 @@ RSpec.describe BandcampDlRb::Downloader do
     end
 
     context 'with an album whose extraction failed once' do
-      # Second run must skip rather than re-download and re-fail forever.
       let(:archive) { zip_bytes('01 Track.flac' => 'audio') }
 
       before { allow(described_class).to receive(:extract_zip).and_return(false) }
@@ -413,16 +398,12 @@ RSpec.describe BandcampDlRb::Downloader do
     end
 
     describe 'progress reporting' do
-      # instance_double, so a rename of Progress#start or its keywords fails
-      # these examples instead of silently passing against a stale stub.
       let(:progress) { instance_double(BandcampDlRb::Progress) }
       let(:handle) { instance_double(BandcampDlRb::Progress::Handle) }
 
       before do
         allow(BandcampDlRb::Progress).to receive(:current).and_return(progress)
         allow(progress).to receive(:start).and_return(handle)
-        # BandcampDlRb.log routes through the renderer so log lines cannot land
-        # inside the bar block.
         allow(progress).to receive(:log)
         allow(handle).to receive(:advance)
         allow(handle).to receive(:reset)
@@ -444,8 +425,6 @@ RSpec.describe BandcampDlRb::Downloader do
           expect(progress).to have_received(:start).with('Radiohead - Kid A', total: nil)
         end
 
-        # Probing the size would cost an extra HTTP request per album, and the
-        # pagedata already carries one for free.
         it 'does not spend a request measuring the size' do
           allow(described_class).to receive(:download_size)
           outcome
@@ -474,8 +453,6 @@ RSpec.describe BandcampDlRb::Downloader do
           expect(handle).to have_received(:advance).with(archive.bytesize).at_least(:once)
         end
 
-        # A retry restarts the transfer, so the bar must rewind rather than
-        # accumulate both attempts and overshoot the total.
         context 'when the first attempt fails' do
           before do
             stub_request(:get, download_url)
@@ -1180,7 +1157,6 @@ RSpec.describe BandcampDlRb::Downloader do
       before do
         FileUtils.mkdir_p(album_dir)
         write_zip_at(file)
-        # Extracts one entry, then blows up on a later one.
         allow(described_class).to receive(:extract_zip) do
           File.write(File.join(album_dir, '01 Track.flac'), 'audio')
           false
@@ -1204,10 +1180,7 @@ RSpec.describe BandcampDlRb::Downloader do
 
     include_context 'with a temporary directory'
 
-    # write_stream's job is to batch up the chunks Net::HTTP yields; the
-    # chunking itself is Net::HTTP's. A stubbed HTTP response hands over the
-    # whole body as one chunk, so a double is what actually exercises the
-    # batching this method exists for.
+    # A stubbed response yields its body as one chunk, so batching needs a double.
     def response_yielding(chunks)
       instance_double(Net::HTTPResponse).tap do |resp|
         allow(resp).to receive(:read_body) { |&block| chunks.each(&block) }
@@ -1226,7 +1199,6 @@ RSpec.describe BandcampDlRb::Downloader do
     end
 
     context 'with a body larger than the write buffer' do
-      # 64KB of chunks over a 1MB buffer, so the buffer is flushed 32 times.
       let(:response) { response_yielding(Array.new(64) { 'x' * (16 * 1024) }) }
       let(:expected) { 'x' * (64 * 16 * 1024) }
 
@@ -1389,9 +1361,7 @@ RSpec.describe BandcampDlRb::Downloader do
     let(:handle) { instance_double(BandcampDlRb::Progress::Handle) }
     let(:chunks) { %w[aaaaa- bbbbbbbb-] }
     let(:reported) { [] }
-    # Drives the chunk loop directly: WebMock hands the whole stubbed body over
-    # in a single chunk, which cannot show whether progress is reported per
-    # chunk or per flush.
+    # WebMock yields one chunk, so drive the chunk loop directly.
     let(:response) { instance_double(Net::HTTPResponse, read_body: nil) }
 
     before do

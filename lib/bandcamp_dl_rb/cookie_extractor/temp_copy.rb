@@ -5,12 +5,9 @@ require 'tmpdir'
 
 module BandcampDlRb
   class CookieExtractor
-    # Creates and cleans up private temp copies of browser cookie DBs.
     module TempCopy
       FILE_NAME = 'cookies.sqlite'
 
-      # Returns the path to a directory holding a private 0600 copy of src and,
-      # if it has one, its write-ahead log.
       def self.create(src, prefix)
         dir = Dir.mktmpdir(prefix)
         tmp = File.join(dir, FILE_NAME)
@@ -22,9 +19,7 @@ module BandcampDlRb
         raise
       end
 
-      # Writes not yet checkpointed into the database are only in its -wal file,
-      # which SQLite replays when the copy is opened. It rebuilds the -shm index
-      # itself, so that one is not copied.
+      # Uncheckpointed writes exist only in the -wal file. SQLite rebuilds -shm itself.
       def self.copy_wal(src, tmp)
         copy("#{src}-wal", "#{tmp}-wal")
       rescue Errno::ENOENT
@@ -37,7 +32,6 @@ module BandcampDlRb
       end
       private_class_method :copy_wal, :copy
 
-      # Removes a temp directory created by .create, if any.
       def self.cleanup(dir)
         FileUtils.rm_rf(dir) if dir
       end

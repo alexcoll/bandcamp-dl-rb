@@ -49,7 +49,6 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
       expect(free_form).to include('--library|-l', '--cookie-file|-c', '--jobs|-j', '--filter')
     end
 
-    # Loads the script into bash and returns what Tab offers right after +flag+.
     def replies_after(flag)
       harness = <<~BASH
         #{script}
@@ -128,7 +127,6 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
     it 'takes no argument after a negated flag' do
       lines = negated_flags.map { |flag| script[/^.* -l #{flag.delete_prefix('--')} .*$/] }
 
-      # Nothing may follow the description: no -x, -r or -a.
       expect(lines).to all(match(/ -d '[^']*'\z/))
     end
 

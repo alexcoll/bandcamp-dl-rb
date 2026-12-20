@@ -6,12 +6,8 @@ require 'bandcamp_dl_rb/cookie_extractor/safari'
 require 'bandcamp_dl_rb/cookie_extractor/cookies_file'
 
 module BandcampDlRb
-  # Orchestrates extraction of the Bandcamp `identity` cookie from the user's
-  # browser (Firefox or Safari), a cookies.txt file, or a raw cookie
-  # value, delegating the source-specific work to collaborator classes.
   class CookieExtractor
     class << self
-      # Returns the identity cookie value, or nil if none could be found.
       def get_identity_cookie(browser = nil, cookie_file = nil)
         value = extract_cookie_file(cookie_file)
         return value if value

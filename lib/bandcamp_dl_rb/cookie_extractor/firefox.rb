@@ -4,7 +4,6 @@ require 'sqlite3'
 
 module BandcampDlRb
   class CookieExtractor
-    # Reads the Bandcamp `identity` cookie from a Firefox profile.
     class Firefox
       COOKIE_DB = 'cookies.sqlite'
       IDENTITY_SQL = "SELECT value FROM moz_cookies WHERE name = 'identity' " \
@@ -19,7 +18,6 @@ module BandcampDlRb
         'snap/firefox/common/.mozilla/firefox'
       ].freeze
 
-      # Directories that may contain Firefox profile folders, in search order.
       def self.profile_dirs
         case RUBY_PLATFORM
         when /darwin/
@@ -29,7 +27,6 @@ module BandcampDlRb
         end
       end
 
-      # Where new installs of Firefox 147 and later keep their profiles.
       def self.xdg_profile_dir
         config = ENV.fetch('XDG_CONFIG_HOME', '')
         # The XDG spec says to ignore an empty or relative value.
@@ -38,7 +35,6 @@ module BandcampDlRb
       end
       private_class_method :xdg_profile_dir
 
-      # Returns the identity cookie value, or nil if none is found.
       def self.find(profile_root = nil)
         new(profile_root).find
       end

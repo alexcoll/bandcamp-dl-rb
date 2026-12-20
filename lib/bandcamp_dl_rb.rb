@@ -22,7 +22,6 @@ require 'bandcamp_dl_rb/downloader'
 require 'bandcamp_dl_rb/cli'
 require 'bandcamp_dl_rb/completions_generator'
 
-# Downloads all your Bandcamp purchases and organizes them for a Plex library.
 module BandcampDlRb
   USER_URL = 'https://bandcamp.com/%s'
   COLLECTION_SUMMARY_URL = 'https://bandcamp.com/api/fan/2/collection_summary'
@@ -43,9 +42,6 @@ module BandcampDlRb
   AUDIO_EXTENSIONS = /\.(flac|mp3|wav|m4a|aiff|ogg)$/i
   QUALITY_ORDER = %w[flac wav aiff-lossless alac aac-hi mp3-320 mp3-v0 vorbis].freeze
 
-  # Collection paging. Bandcamp's fancollection endpoints treat `count` as a
-  # page size whose pages overlap, so the only reliable end-of-collection
-  # signal is the response's own `more_available` flag.
   DEFAULT_PAGE_SIZE = 100
   MAX_PAGE_SIZE = 500
 
@@ -61,9 +57,6 @@ module BandcampDlRb
     bc_host?(host) || host == 'bcbits.com' || host.end_with?('.bcbits.com')
   end
 
-  # Both log paths go through the progress renderer rather than straight to
-  # $stderr: while bars are being painted, a bare write would land in the
-  # middle of the block and leave the cursor in the wrong place.
   def self.log(msg)
     Progress.current.log(msg)
   end
@@ -72,7 +65,6 @@ module BandcampDlRb
     log(msg) if verbose
   end
 
-  # Convenience entrypoint; delegates to the CLI.
   def self.run(argv = ARGV, out: $stdout, err: $stderr)
     CLI.run(argv, out: out, err: err)
   end

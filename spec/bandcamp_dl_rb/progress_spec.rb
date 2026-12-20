@@ -2,8 +2,6 @@
 
 require_relative '../spec_helper'
 
-# Stands in for a terminal. `tty?` decides whether anything renders at all, so
-# it is configurable; `winsize` drives line-width fitting.
 class FakeTerminal
   attr_reader :output
 
@@ -34,18 +32,14 @@ class FakeTerminal
     [24, @width]
   end
 
-  # Every line in the order it was painted, cursor sequences stripped.
   def lines
     @output.scan(/\r\e\[2K([^\n]*)/).flatten
   end
 
-  # The most recently painted line.
   def line
     lines.last
   end
 
-  # Each download draws two rows: its numbers, then its bar. These pick the
-  # most recent of each.
   def stats
     lines.reverse.find { |l| !l.start_with?('[') }
   end
@@ -54,8 +48,6 @@ class FakeTerminal
     lines.reverse.find { |l| l.start_with?('[') }
   end
 
-  # How many rows each repaint rewound over. A renderer that leaked a row per
-  # finished download would show counts growing with the number of downloads.
   def rewinds
     @output.scan(/\e\[(\d+)A/).flatten.map(&:to_i)
   end
@@ -66,13 +58,8 @@ RSpec.describe BandcampDlRb::Progress do
 
   let(:terminal) { FakeTerminal.new }
 
-  # Repaints are throttled and throughput is measured against the monotonic
-  # clock, so both are driven by hand here. That keeps the examples
-  # deterministic instead of dependent on how fast the machine runs them.
   include_context 'with a frozen clock'
 
-  # Advances far enough to repaint and records where the indeterminate block
-  # ended up, so a run of steps can be compared.
   def step_spinner
     tick(described_class::SPINNER_PERIOD / 2)
     handle.advance(bytes)
@@ -156,9 +143,6 @@ RSpec.describe BandcampDlRb::Progress do
     let(:bytes) { 512 }
     let(:handle) { progress.start('Album', total: total) }
 
-    # Register the download with the clock frozen, step past the repaint
-    # throttle, then transfer `bytes`. Contexts that need a different history
-    # override this.
     before do
       freeze_clock
       handle
@@ -185,7 +169,6 @@ RSpec.describe BandcampDlRb::Progress do
       let(:total) { 0 }
       let(:bytes) { 4096 }
 
-      # Zero is not a size, so it must not be divided by.
       it { is_expected.not_to include('%') }
     end
 
@@ -193,8 +176,6 @@ RSpec.describe BandcampDlRb::Progress do
       let(:total) { 1000 }
       let(:bytes) { 1500 }
 
-      # Bandcamp rounds size_mb to one decimal, so a transfer can legitimately
-      # finish a little past it.
       it { is_expected.to include('100.0%') }
 
       it 'fills the bar' do
@@ -219,7 +200,6 @@ RSpec.describe BandcampDlRb::Progress do
     context 'with no bytes transferred yet' do
       let(:bytes) { 0 }
 
-      # Nothing has been transferred, so there is no rate to measure yet.
       it { is_expected.not_to include('/s') }
     end
 
@@ -243,7 +223,6 @@ RSpec.describe BandcampDlRb::Progress do
 
       before { handle.advance(1024) }
 
-      # No total means no ETA to estimate, so only the rate is shown.
       it { is_expected.not_to include('ETA') }
     end
 
@@ -332,7 +311,6 @@ RSpec.describe BandcampDlRb::Progress do
       let(:terminal) { FakeTerminal.new(width: 20) }
       let(:handle) { progress.start('A Band Name - An Album Title That Goes On', total: 4096) }
 
-      # The label and bar give way rather than wrapping onto the next row.
       it 'never draws wider than the terminal' do
         expect(terminal.bar.length).to be <= 20
       end
@@ -358,8 +336,6 @@ RSpec.describe BandcampDlRb::Progress do
         handle.advance(100)
       end
 
-      # A retry restarts the transfer, so the bar rewinds rather than
-      # accumulating both attempts and overshooting the total.
       it { is_expected.to include('10.0%') }
     end
 
@@ -371,9 +347,6 @@ RSpec.describe BandcampDlRb::Progress do
         handle.advance(500)
       end
 
-      # 500 bytes over the second since the reset. Had the reset left the
-      # abandoned attempt's samples in place, this would report the 1000 bytes
-      # spread over two seconds instead.
       it 'measures the rate from the retry alone' do
         expect(stats).to include('500.0 B/s')
       end
@@ -394,8 +367,6 @@ RSpec.describe BandcampDlRb::Progress do
         handle.advance(500)
       end
 
-      # Removing the last line means repainting an empty block, so nothing new
-      # is drawn at all.
       it 'draws nothing further' do
         painted = terminal.lines.length
         handle.finish
@@ -431,8 +402,6 @@ RSpec.describe BandcampDlRb::Progress do
         progress.close
       end
 
-      # Filling the block (2 + 4 + 6) and emptying it again (4 + 2 + 0) never
-      # needed a rewind wider than the number of downloads in flight.
       it 'never rewinds over more rows than are active' do
         expect(terminal.rewinds.max).to eq(6)
       end
@@ -483,8 +452,6 @@ RSpec.describe BandcampDlRb::Progress do
         progress.log('  Saved to /library/Album')
       end
 
-      # The message has to land on a cleared row, not in the middle of the
-      # block, or the bars below it are left stranded.
       it 'clears the block before writing' do
         expect(terminal.output).to match(%r{\e\[2A\e\[J {2}Saved to /library/Album\n})
       end
@@ -514,8 +481,6 @@ RSpec.describe BandcampDlRb::Progress do
       handle.advance(500)
     end
 
-    # The bars share stderr with the log, so nothing may be left on screen for
-    # the summary to overwrite.
     context 'with a bar on screen' do
       it 'erases the block' do
         progress.close

@@ -234,7 +234,6 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
       it { expect(roots.first).to eq('/home/test/.config/mozilla/firefox') }
     end
 
-    # The XDG base directory spec says to ignore relative paths.
     context 'with XDG_CONFIG_HOME relative' do
       let(:xdg_config_home) { 'config' }
 
@@ -245,9 +244,6 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
   describe '.find' do
     subject(:identity) { described_class.find(dest) }
 
-    # A real cookies.sqlite, not a double: the extractor opens the file with
-    # sqlite3 and copies it first, so a stubbed DB would not exercise the code
-    # that actually runs on a user's machine.
     def build_profile(name)
       profile = File.join(dest, name)
       FileUtils.mkdir_p(profile)
@@ -334,17 +330,13 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
       end
     end
 
-    # Firefox keeps cookies.sqlite open in WAL mode, so recent writes sit in
-    # cookies.sqlite-wal until a checkpoint.
     context 'with a WAL-mode database' do
       let(:cookie_db) { File.join(dest, 'abc.default-release', described_class::COOKIE_DB) }
       let(:db) { build_profile('abc.default-release') }
 
       after { db.close unless db.closed? }
 
-      # What is written before this call is in the main file. With
-      # auto-checkpoint off, what is written after it stays in the WAL for as
-      # long as the connection is open.
+      # With auto-checkpoint off, later writes stay in the WAL.
       def switch_to_wal
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA wal_autocheckpoint=0')
@@ -420,8 +412,6 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
       end
     end
 
-    # HOME, XDG_CONFIG_HOME and the platform are all faked, so discovery only
-    # ever sees the profiles built here.
     context 'without an explicit profile root' do
       subject(:identity) { described_class.find }
 
@@ -498,9 +488,6 @@ end
 RSpec.describe BandcampDlRb::CookieExtractor::Safari do
   include_context 'with a temporary directory'
 
-  # Builds a minimal but byte-correct Cookies.binarycookies payload. Safari
-  # stores its cookies in this bespoke format, so the parser is only worth
-  # testing against real bytes rather than a stand-in.
   def build_cookie(url, name, value)
     parts = [cstring(url), cstring(name), cstring('/'), cstring(value)]
     offsets = string_offsets(parts)
@@ -674,7 +661,6 @@ RSpec.describe BandcampDlRb::CookieExtractor do
     let(:browser) { 'auto' }
     let(:cookie_file) { nil }
 
-    # Never fall through to the real browsers on the machine running the suite.
     before do
       allow(BandcampDlRb::CookieExtractor::Firefox).to receive(:find).and_return(nil)
       allow(BandcampDlRb::CookieExtractor::Safari).to receive(:find).and_return(nil)

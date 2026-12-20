@@ -41,8 +41,6 @@ RSpec.describe BandcampDlRb::Progress::Entry do
     end
 
     context 'with a long download' do
-      # Samples are taken once per repaint, so a multi-hour download would
-      # accumulate tens of thousands of them if the window were not pruned.
       before do
         now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         allow(Process).to receive(:clock_gettime).and_call_original
