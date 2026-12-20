@@ -54,6 +54,8 @@ module BandcampDlRb
       BandcampDlRb::Downloader.cleanup_old_partial_downloads(options[:temp_dir])
 
       prepare_run(options)
+      return 1 unless load_state(options)
+
       identity = authenticate(options)
       return 1 unless identity
 
@@ -304,17 +306,17 @@ module BandcampDlRb
     end
 
     def item_key(item)
-      "#{item['sale_item_type']}#{item['sale_item_id']}"
+      StateFile.key_for(item)
     end
 
     def finalize(client, options, items)
       if options[:dry_run]
-        print_dry_run(client, items, options[:format])
+        print_dry_run(client, items, options[:format], @state)
         return 0
       end
 
       download_items(client, items, options)
-      write_state_file(items, options)
+      save_state(options)
       print_summary(stats, items, options)
       stats[:failed].positive? ? 1 : 0
     end
@@ -353,7 +355,7 @@ module BandcampDlRb
         opts.on('--until DATE', 'Only download items purchased before this date (YYYY-MM-DD)') do |v|
           options[:until_date] = Date.parse(v)
         end
-        opts.on('--force', 'Re-download even if album already exists') { options[:force] = true }
+        opts.on('--force', 'Re-download even if the album was downloaded before') { options[:force] = true }
         opts.on('--no-unzip', 'Save album downloads as ZIPs without extracting track files') { options[:unzip] = false }
         opts.on('--entry-encoding ENC',
                 'Source encoding for non-UTF-8 zip entry names (default: auto-detect)') do |v|
@@ -365,10 +367,10 @@ module BandcampDlRb
           options[:temp_dir] = v
         end
         opts.on('--state-file PATH',
-                'Path for the sync state file (default: <library>/.bandcamp-sync.json)') do |v|
+                'Path for the state file recording downloaded albums (default: <library>/.bandcamp-sync.json)') do |v|
           options[:state_file] = v
         end
-        opts.on('--no-state-file', 'Do not write a sync state file') do
+        opts.on('--no-state-file', 'Do not read or write a state file; skip only albums found in the library') do
           options[:state_file] = false
         end
         opts.on('--dry-run', 'Show what would be downloaded without downloading') { options[:dry_run] = true }
@@ -418,8 +420,15 @@ module BandcampDlRb
       @err.puts '     copy its value and pass it with: --cookie-file <raw-value>'
     end
 
-    def print_dry_run(client, items, format)
+    def print_dry_run(client, items, format, state = nil)
       BandcampDlRb.log "\n--- Dry Run ---"
+      known, pending = items.partition { |key, _item| state&.downloaded?(key) }.map(&:to_h)
+      total_line = print_dry_run_items(client, pending, format)
+      BandcampDlRb.log "  #{known.length} already downloaded (in #{state.path})" if known.any?
+      BandcampDlRb.log "\nTotal: #{pending.length} items, #{total_line} would be downloaded"
+    end
+
+    def print_dry_run_items(client, items, format)
       total_bytes = 0
       unknown = 0
 
@@ -439,7 +448,7 @@ module BandcampDlRb
 
       total_line = BandcampDlRb::Utils.human_size(total_bytes)
       total_line += " (+#{unknown} unknown)" if unknown.positive?
-      BandcampDlRb.log "\nTotal: #{items.length} items, #{total_line} would be downloaded"
+      total_line
     end
 
     def download_size_for(client, item, format)
@@ -460,13 +469,16 @@ module BandcampDlRb
 
     def download_items_serial(client, items, options)
       items.each_value do |item|
-        result = Downloader.download_album(
-          client, item, options[:library], options[:format],
-          force: options[:force], unzip: options[:unzip], encoding: options[:entry_encoding],
-          temp_dir: options[:temp_dir]
-        )
-        @stats[result] += 1
+        @stats[download_one(client, item, options)] += 1
       end
+    end
+
+    def download_one(client, item, options)
+      Downloader.download_album(
+        client, item, options[:library], options[:format],
+        force: options[:force], unzip: options[:unzip], encoding: options[:entry_encoding],
+        temp_dir: options[:temp_dir], state: @state
+      )
     end
 
     def download_items_parallel(client, items, options)
@@ -482,11 +494,7 @@ module BandcampDlRb
       Thread.new do
         loop do
           item = queue.pop(true)
-          result = Downloader.download_album(
-            client, item, options[:library], options[:format],
-            force: options[:force], unzip: options[:unzip], encoding: options[:entry_encoding],
-            temp_dir: options[:temp_dir]
-          )
+          result = download_one(client, item, options)
           stats_mutex.synchronize { @stats[result] += 1 }
         rescue ThreadError
           break
@@ -510,19 +518,28 @@ module BandcampDlRb
       options[:state_file] || File.join(options[:library], '.bandcamp-sync.json')
     end
 
-    def write_state_file(items, options)
-      return if state_file_disabled?(options)
+    # Saving straight after loading proves the path is writable before any
+    # download starts, rather than failing on the first finished album.
+    def load_state(options)
+      @state = nil
+      return true if state_file_disabled?(options)
 
-      state_file = state_file_path(options)
-      FileUtils.mkdir_p(File.dirname(state_file))
-      state = {
-        'last_sync' => Time.now.iso8601,
-        'username' => options[:username],
-        'item_count' => items.length,
-        'item_ids' => items.keys
-      }
-      File.write(state_file, JSON.pretty_generate(state))
-      BandcampDlRb.log "\nSync state saved to #{state_file}"
+      @state = StateFile.load(state_file_path(options))
+      @state.save unless options[:dry_run]
+      true
+    rescue StateFile::Error => e
+      @err.puts "ERROR: #{e.message}"
+      @err.puts '  Fix or delete the file, or pass --no-state-file to skip it.'
+      false
+    end
+
+    def save_state(options)
+      return unless @state
+
+      @state.save(username: options[:username], touch_sync: true)
+      BandcampDlRb.log "\nSync state saved to #{@state.path}"
+    rescue StateFile::Error => e
+      BandcampDlRb.log "\nWARNING: #{e.message}"
     end
 
     def print_summary(stats, _items, options)
