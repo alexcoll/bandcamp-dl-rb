@@ -404,7 +404,7 @@ RSpec.describe BandcampDlRb::Downloader do
       it { is_expected.to eq(:failed) }
     end
 
-    context 'with a download page that answers with an HTTP error' do
+    context 'with a download page that cannot be used' do
       before { allow(client).to receive(:get_pagedata).and_call_original }
 
       [404, 410].each do |status|
@@ -419,6 +419,22 @@ RSpec.describe BandcampDlRb::Downloader do
           stub_request(:get, item['redownload_url']).to_return(status: status)
           expect(outcome).to eq(:failed)
         end
+      end
+
+      it 'is failed when the connection times out' do
+        stub_request(:get, item['redownload_url']).to_timeout
+        expect(outcome).to eq(:failed)
+      end
+
+      it 'is failed on a redirect' do
+        stub_request(:get, item['redownload_url'])
+          .to_return(status: 302, headers: { 'Location' => 'https://bandcamp.com/login' })
+        expect(outcome).to eq(:failed)
+      end
+
+      it 'is failed on a page without page data' do
+        stub_request(:get, item['redownload_url']).to_return(body: '<html>Sign in</html>')
+        expect(outcome).to eq(:failed)
       end
     end
 
