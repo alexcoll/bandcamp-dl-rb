@@ -102,6 +102,68 @@ RSpec.describe BandcampDlRb::CookieExtractor::TempCopy do
     end
   end
 
+  describe '.create with a write-ahead log' do
+    subject(:copy_dir) { described_class.create(src, 'bc_temp_copy_wal_') }
+
+    include_context 'with a temporary directory'
+
+    let(:src) { File.join(dest, 'cookies.sqlite') }
+    let(:scratch) { File.join(dest, 'tmp').tap { |dir| Dir.mkdir(dir) } }
+
+    before do
+      File.binwrite(src, 'db bytes')
+      allow(Dir).to receive(:tmpdir).and_return(scratch)
+    end
+
+    context 'with -wal and -shm files beside the source' do
+      let(:wal_copy) { File.join(copy_dir, "#{described_class::FILE_NAME}-wal") }
+
+      before do
+        File.binwrite("#{src}-wal", 'wal bytes')
+        File.binwrite("#{src}-shm", 'shm bytes')
+      end
+
+      it 'copies the WAL under the name SQLite looks for' do
+        expect(File.binread(wal_copy)).to eq('wal bytes')
+      end
+
+      it 'locks the WAL copy to 0600' do
+        expect(File.stat(wal_copy).mode & 0o777).to eq(0o600)
+      end
+
+      it 'leaves the -shm index for SQLite to rebuild' do
+        expect(Dir.children(copy_dir)).to contain_exactly('cookies.sqlite', 'cookies.sqlite-wal')
+      end
+    end
+
+    context 'with no -wal file' do
+      it 'copies the database alone' do
+        expect(Dir.children(copy_dir)).to eq(['cookies.sqlite'])
+      end
+    end
+
+    context 'when the source cannot be read' do
+      before { FileUtils.rm(src) }
+
+      it 'raises and leaves no temp dir behind', :aggregate_failures do
+        expect { copy_dir }.to raise_error(Errno::ENOENT)
+        expect(Dir.children(scratch)).to be_empty
+      end
+    end
+
+    context 'when the -wal file cannot be read' do
+      before do
+        allow(File).to receive(:binread).and_call_original
+        allow(File).to receive(:binread).with("#{src}-wal").and_raise(Errno::EACCES)
+      end
+
+      it 'raises, rather than reading a stale database, and strands no copy', :aggregate_failures do
+        expect { copy_dir }.to raise_error(Errno::EACCES)
+        expect(Dir.children(scratch)).to be_empty
+      end
+    end
+  end
+
   describe '.cleanup' do
     subject(:removed) { described_class.cleanup(dir) }
 
@@ -129,25 +191,54 @@ end
 RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
   include_context 'with a temporary directory'
 
-  describe '.profile_dir' do
-    subject(:profile_root) { described_class.profile_dir }
+  describe '.profile_dirs' do
+    subject(:roots) { described_class.profile_dirs }
+
+    let(:platform) { 'x86_64-linux' }
+    let(:xdg_config_home) { nil }
+
+    before do
+      stub_const('RUBY_PLATFORM', platform)
+      stub_const('ENV', ENV.to_h.except('XDG_CONFIG_HOME').merge({ 'XDG_CONFIG_HOME' => xdg_config_home }.compact))
+      allow(Dir).to receive(:home).and_return('/home/test')
+    end
 
     context 'when running on macOS' do
-      before do
-        stub_const('RUBY_PLATFORM', 'arm64-darwin23')
-        allow(Dir).to receive(:home).and_return('/Users/test')
-      end
+      let(:platform) { 'arm64-darwin23' }
+      let(:xdg_config_home) { '/elsewhere/config' }
 
-      it { expect(profile_root).to eq('/Users/test/Library/Application Support/Firefox/Profiles') }
+      it { is_expected.to eq(['/home/test/Library/Application Support/Firefox/Profiles']) }
     end
 
     context 'when running on Linux' do
-      before do
-        stub_const('RUBY_PLATFORM', 'x86_64-linux')
-        allow(Dir).to receive(:home).and_return('/home/test')
+      it 'lists the XDG, legacy, Flatpak and Snap roots in that order' do
+        expect(roots).to eq(%w[
+                              /home/test/.config/mozilla/firefox
+                              /home/test/.mozilla/firefox
+                              /home/test/.var/app/org.mozilla.firefox/config/mozilla/firefox
+                              /home/test/.var/app/org.mozilla.firefox/.mozilla/firefox
+                              /home/test/snap/firefox/common/.mozilla/firefox
+                            ])
       end
+    end
 
-      it { expect(profile_root).to eq('/home/test/.mozilla/firefox') }
+    context 'with XDG_CONFIG_HOME set' do
+      let(:xdg_config_home) { '/elsewhere/config' }
+
+      it { expect(roots.first).to eq('/elsewhere/config/mozilla/firefox') }
+    end
+
+    context 'with XDG_CONFIG_HOME empty' do
+      let(:xdg_config_home) { '' }
+
+      it { expect(roots.first).to eq('/home/test/.config/mozilla/firefox') }
+    end
+
+    # The XDG base directory spec says to ignore relative paths.
+    context 'with XDG_CONFIG_HOME relative' do
+      let(:xdg_config_home) { 'config' }
+
+      it { expect(roots.first).to eq('/home/test/.config/mozilla/firefox') }
     end
   end
 
@@ -240,6 +331,165 @@ RSpec.describe BandcampDlRb::CookieExtractor::Firefox do
         identity
 
         expect(Dir.glob(File.join(Dir.tmpdir, 'bc_*'))).to match_array(stale)
+      end
+    end
+
+    # Firefox keeps cookies.sqlite open in WAL mode, so recent writes sit in
+    # cookies.sqlite-wal until a checkpoint.
+    context 'with a WAL-mode database' do
+      let(:cookie_db) { File.join(dest, 'abc.default-release', described_class::COOKIE_DB) }
+      let(:db) { build_profile('abc.default-release') }
+
+      after { db.close unless db.closed? }
+
+      # What is written before this call is in the main file. With
+      # auto-checkpoint off, what is written after it stays in the WAL for as
+      # long as the connection is open.
+      def switch_to_wal
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('PRAGMA wal_autocheckpoint=0')
+      end
+
+      context 'with a fresh login only in the WAL' do
+        before do
+          switch_to_wal
+          add_cookie(db, name: 'identity', value: 'WAL-ONLY')
+        end
+
+        it 'has a main file without the row' do
+          main_only = File.join(dest, 'main-only.sqlite')
+          FileUtils.cp(cookie_db, main_only)
+          copy = SQLite3::Database.new(main_only, readonly: true)
+
+          expect(copy.get_first_value('SELECT COUNT(*) FROM moz_cookies')).to eq(0)
+          copy.close
+        end
+
+        it 'returns the value' do
+          expect(identity).to eq('WAL-ONLY')
+        end
+
+        it 'leaves the profile untouched' do
+          files = [cookie_db, "#{cookie_db}-wal"]
+          expect { identity }.not_to(change { files.map { |file| File.binread(file) } })
+        end
+
+        it 'removes its private temp copy' do
+          scratch = File.join(dest, 'tmp')
+          Dir.mkdir(scratch)
+          allow(Dir).to receive(:tmpdir).and_return(scratch)
+
+          identity
+
+          expect(Dir.children(scratch)).to be_empty
+        end
+      end
+
+      context 'with a newer login in the WAL than in the main file' do
+        before do
+          add_cookie(db, name: 'identity', value: 'STALE')
+          switch_to_wal
+          db.execute("UPDATE moz_cookies SET value = 'FRESH'")
+        end
+
+        it 'returns the newer value' do
+          expect(identity).to eq('FRESH')
+        end
+      end
+
+      context 'with a logout only in the WAL' do
+        before do
+          add_cookie(db, name: 'identity', value: 'LOGGED-OUT')
+          switch_to_wal
+          db.execute('DELETE FROM moz_cookies')
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'with Firefox closed, leaving no WAL file' do
+        before do
+          switch_to_wal
+          add_cookie(db, name: 'identity', value: 'CHECKPOINTED')
+          db.close
+        end
+
+        it 'returns the value' do
+          expect(identity).to eq('CHECKPOINTED')
+        end
+      end
+    end
+
+    # HOME, XDG_CONFIG_HOME and the platform are all faked, so discovery only
+    # ever sees the profiles built here.
+    context 'without an explicit profile root' do
+      subject(:identity) { described_class.find }
+
+      let(:platform) { 'x86_64-linux' }
+      let(:xdg_config_home) { nil }
+
+      before do
+        stub_const('RUBY_PLATFORM', platform)
+        stub_const('ENV', ENV.to_h.except('XDG_CONFIG_HOME').merge({ 'XDG_CONFIG_HOME' => xdg_config_home }.compact))
+        allow(Dir).to receive(:home).and_return(dest)
+      end
+
+      def log_in(root, value)
+        db = build_profile(File.join(root, 'abc.default-release'))
+        add_cookie(db, name: 'identity', value: value)
+        db.close
+      end
+
+      [
+        '.config/mozilla/firefox',
+        '.mozilla/firefox',
+        '.var/app/org.mozilla.firefox/config/mozilla/firefox',
+        '.var/app/org.mozilla.firefox/.mozilla/firefox',
+        'snap/firefox/common/.mozilla/firefox'
+      ].each do |root|
+        context "with a profile under ~/#{root}" do
+          before { log_in(root, 'FOUND') }
+
+          it { is_expected.to eq('FOUND') }
+        end
+      end
+
+      context 'with a profile under a custom XDG_CONFIG_HOME' do
+        let(:xdg_config_home) { File.join(dest, 'custom-config') }
+
+        before { log_in('custom-config/mozilla/firefox', 'CUSTOM') }
+
+        it { is_expected.to eq('CUSTOM') }
+      end
+
+      context 'with logins under both the XDG and legacy roots' do
+        before do
+          log_in('.mozilla/firefox', 'LEGACY')
+          log_in('.config/mozilla/firefox', 'XDG')
+        end
+
+        it { is_expected.to eq('XDG') }
+      end
+
+      context 'with an XDG profile that is not logged in' do
+        before do
+          build_profile('.config/mozilla/firefox/new.default').close
+          log_in('.mozilla/firefox', 'LEGACY')
+        end
+
+        it { is_expected.to eq('LEGACY') }
+      end
+
+      context 'with no Firefox installed' do
+        it { is_expected.to be_nil }
+      end
+
+      context 'when running on macOS' do
+        let(:platform) { 'arm64-darwin23' }
+
+        before { log_in('Library/Application Support/Firefox/Profiles', 'MAC') }
+
+        it { is_expected.to eq('MAC') }
       end
     end
   end
