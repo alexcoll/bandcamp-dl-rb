@@ -396,6 +396,14 @@ RSpec.describe BandcampDlRb::Downloader do
       it { is_expected.to eq(:unavailable) }
     end
 
+    # Client#get_pagedata returns nil on an HTTP error or a dropped connection,
+    # which says nothing about what the album offers.
+    context 'when the download page cannot be read' do
+      let(:pagedata) { nil }
+
+      it { is_expected.to eq(:failed) }
+    end
+
     context 'when the download fails' do
       let(:archive) { 'never served' }
 

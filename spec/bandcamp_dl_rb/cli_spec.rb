@@ -809,9 +809,9 @@ RSpec.describe BandcampDlRb::CLI do
     end
 
     context 'when a download raises in parallel mode' do
-      it 'still exits successfully' do
+      it 'exits with 1' do
         allow(BandcampDlRb::Downloader).to receive(:download_album).and_raise(StandardError, 'boom')
-        expect(run_cli(['--library', dest, '--jobs', '2', '--items', 'a100,t300', 'testuser'])[:exit_code]).to eq(0)
+        expect(run_cli(['--library', dest, '--jobs', '2', '--items', 'a100,t300', 'testuser'])[:exit_code]).to eq(1)
       end
 
       it 'logs the error' do
@@ -824,6 +824,35 @@ RSpec.describe BandcampDlRb::CLI do
         allow(BandcampDlRb::Downloader).to receive(:download_album).and_raise(StandardError, 'boom')
         output = run_cli(['--library', dest, '--jobs', '2', '--items', 'a100,t300', 'testuser'])[:output]
         expect(output).to include('Failed:      2')
+      end
+    end
+
+    context 'when downloads fail in serial mode' do
+      it 'exits with 1' do
+        recording_downloader(:failed)
+        expect(run_cli(['--library', dest, '--items', 'a100,t300', 'testuser'])[:exit_code]).to eq(1)
+      end
+
+      it 'exits with 1 when only some of them fail' do
+        allow(BandcampDlRb::Downloader).to receive(:download_album).and_return(:downloaded, :failed, :skipped)
+        expect(run_cli(['--library', dest, 'testuser'])[:exit_code]).to eq(1)
+      end
+    end
+
+    # An item with no download on offer stays that way from one run to the
+    # next, so counting it as a failure would fail every scheduled sync.
+    context 'when items are unavailable' do
+      it 'exits successfully' do
+        recording_downloader(:unavailable)
+        expect(run_cli(['--library', dest, '--items', 'a100,t300', 'testuser'])[:exit_code]).to eq(0)
+      end
+    end
+
+    context 'when the download pages cannot be read' do
+      before { stub_request(:get, %r{\Ahttps://bandcamp\.com/redownload/}).to_return(status: 429) }
+
+      it 'exits with 1' do
+        expect(run_cli(['--library', dest, '--items', 'a100', 'testuser'])[:exit_code]).to eq(1)
       end
     end
   end

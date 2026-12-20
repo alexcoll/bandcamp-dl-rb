@@ -199,6 +199,11 @@ module BandcampDlRb
 
       BandcampDlRb.log "  Downloading: #{label}"
       pagedata = client.get_pagedata(item['redownload_url'])
+      unless pagedata
+        BandcampDlRb.log '    Failed to load the download page'
+        return :failed
+      end
+
       dl = get_download_url(client, nil, format, pagedata: pagedata)
       unless dl
         BandcampDlRb.log '    No download available for this format'
