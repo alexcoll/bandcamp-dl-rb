@@ -282,10 +282,14 @@ with \fB\-\-state-file\fR, or suppress the file with \fB\-\-no-state-file\fR.
 .SH EXIT STATUS
 .TP
 .B 0
-Success. Also returned by
+Success. Albums that are skipped or reported as unavailable are not failures.
+Also returned by
+.BR \-\-dry-run ,
 .B \-\-help
 and
 .BR \-\-version .
+An album whose download page no longer exists (HTTP 404 or 410) is reported as
+unavailable.
 .TP
 .B 1
 Failure: invalid arguments, no identity cookie found, no downloadable items

@@ -321,7 +321,7 @@ module BandcampDlRb
       download_items(client, items, options)
       write_state_file(items, options)
       print_summary(stats, items, options)
-      0
+      stats[:failed].positive? ? 1 : 0
     end
 
     # rubocop:disable Metrics/AbcSize

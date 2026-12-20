@@ -381,6 +381,48 @@ RSpec.describe BandcampDlRb::Downloader do
       it { is_expected.to eq(:unavailable) }
     end
 
+    # Client#get_pagedata returns nil on an HTTP error or a dropped connection,
+    # which says nothing about what the album offers.
+    context 'when the download page cannot be read' do
+      let(:pagedata) { nil }
+
+      it { is_expected.to eq(:failed) }
+    end
+
+    context 'with a download page that cannot be used' do
+      before { allow(client).to receive(:get_pagedata).and_call_original }
+
+      [404, 410].each do |status|
+        it "is unavailable on #{status}" do
+          stub_request(:get, item['redownload_url']).to_return(status: status)
+          expect(outcome).to eq(:unavailable)
+        end
+      end
+
+      [429, 500].each do |status|
+        it "is failed on #{status}" do
+          stub_request(:get, item['redownload_url']).to_return(status: status)
+          expect(outcome).to eq(:failed)
+        end
+      end
+
+      it 'is failed when the connection times out' do
+        stub_request(:get, item['redownload_url']).to_timeout
+        expect(outcome).to eq(:failed)
+      end
+
+      it 'is failed on a redirect' do
+        stub_request(:get, item['redownload_url'])
+          .to_return(status: 302, headers: { 'Location' => 'https://bandcamp.com/login' })
+        expect(outcome).to eq(:failed)
+      end
+
+      it 'is failed on a page without page data' do
+        stub_request(:get, item['redownload_url']).to_return(body: '<html>Sign in</html>')
+        expect(outcome).to eq(:failed)
+      end
+    end
+
     context 'when the download fails' do
       let(:archive) { 'never served' }
 

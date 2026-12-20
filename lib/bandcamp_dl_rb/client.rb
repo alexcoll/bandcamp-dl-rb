@@ -45,17 +45,12 @@ module BandcampDlRb
       http_request(uri, req)
     end
 
-    def get_pagedata(url)
+    def get_pagedata(url, gone: nil)
       resp = get(url)
-      return nil unless resp.is_a?(Net::HTTPSuccess)
-
-      resp.body.each_line do |line|
-        next unless line.include?('pagedata') && line.include?('data-blob')
-
-        blob = line.match(/data-blob="([^"]+)"/)
-        return JSON.parse(CGI.unescapeHTML(blob[1])) if blob
+      case resp
+      when Net::HTTPSuccess then parse_pagedata(resp.body)
+      when Net::HTTPNotFound, Net::HTTPGone then gone
       end
-      nil
     rescue StandardError => e
       BandcampDlRb.log_verbose "  Error fetching page data: #{e.message}"
       nil
@@ -157,6 +152,16 @@ module BandcampDlRb
     end
 
     private
+
+    def parse_pagedata(body)
+      body.each_line do |line|
+        next unless line.include?('pagedata') && line.include?('data-blob')
+
+        blob = line.match(/data-blob="([^"]+)"/)
+        return JSON.parse(CGI.unescapeHTML(blob[1])) if blob
+      end
+      nil
+    end
 
     def load_pagedata(username)
       pagedata = get_pagedata(format(BandcampDlRb::USER_URL, username))
