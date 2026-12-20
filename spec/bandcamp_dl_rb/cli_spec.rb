@@ -232,11 +232,20 @@ RSpec.describe BandcampDlRb::CLI do
         exit_status_from { cli.parse_args(args) }
         expect(out.string).to include('Usage:')
       end
+
+      it 'says --url needs a username' do
+        exit_status_from { cli.parse_args(args) }
+        expect(out.string).to match(/--url URL .*requires username/)
+      end
     end
   end
 
   describe '.option_parser' do
     let(:help) { described_class.option_parser.to_s }
+
+    it 'says --username is required whatever is being downloaded' do
+      expect(help).to include('--username is required; --url, --items and --filter pick specific items.')
+    end
 
     it 'limits only Safari cookie reading to macOS' do
       expect(help).to include('Firefox or Safari automatically (Safari: macOS only).')
@@ -292,6 +301,11 @@ RSpec.describe BandcampDlRb::CLI do
       let(:args) { ['myuser'] }
 
       it { is_expected.to eq(1) }
+
+      it 'does not blame the username' do
+        exit_code
+        expect(err.string).not_to include('ERROR: a Bandcamp username')
+      end
 
       it 'does not clean up partial downloads' do
         exit_code
@@ -375,6 +389,70 @@ RSpec.describe BandcampDlRb::CLI do
       let(:args) { ['--library', '/x', '--filter', 'amd'] }
 
       it { is_expected.to eq(1) }
+    end
+
+    # Every mode resolves downloads against the user's collection, so a missing
+    # username is rejected up front instead of failing once per item.
+    {
+      'a whole-collection sync' => [],
+      '--url' => %w[--url https://radiohead.bandcamp.com/album/in-rainbows],
+      'several --url flags' => %w[--url https://radiohead.bandcamp.com/album/in-rainbows
+                                  --url https://radiohead.bandcamp.com/album/kid-a],
+      '--url and --dry-run' => %w[--url https://radiohead.bandcamp.com/album/in-rainbows --dry-run],
+      '--items' => ['--items', 'a100'],
+      '--filter' => ['--filter', 'amd'],
+      'an empty -u' => ['-u', ''],
+      'a whitespace-only -u' => ['-u', '  '],
+      'an empty --username=' => ['--username='],
+      'an empty positional argument' => [''],
+      '--url and an empty -u' => ['--url', 'https://radiohead.bandcamp.com/album/in-rainbows', '-u', '']
+    }.each do |mode, flags|
+      context "with #{mode} and no username" do
+        let(:library) { File.join(dest, 'library') }
+        let(:args) { ['--library', library, *flags] }
+
+        before do
+          allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return('test-identity')
+          stub_request(:any, /bandcamp\.com/)
+        end
+
+        it { is_expected.to eq(1) }
+
+        it 'says a username is required' do
+          exit_code
+          expect(err.string).to include('ERROR: a Bandcamp username is required')
+        end
+
+        it 'prints the usage' do
+          exit_code
+          expect(err.string).to include('Usage:')
+        end
+
+        it 'does not read the identity cookie' do
+          exit_code
+          expect(BandcampDlRb::CookieExtractor).not_to have_received(:get_identity_cookie)
+        end
+
+        it 'does not contact Bandcamp' do
+          exit_code
+          expect(a_request(:any, /bandcamp\.com/)).not_to have_been_made
+        end
+
+        it 'does not create the library directory' do
+          exit_code
+          expect(File).not_to exist(library)
+        end
+      end
+    end
+
+    %w[--help --version].each do |flag|
+      context "with #{flag}, --url and no username" do
+        let(:args) { ['--url', 'https://radiohead.bandcamp.com/album/in-rainbows', flag] }
+
+        it 'exits successfully' do
+          expect(exit_status_from { exit_code }.status).to eq(0)
+        end
+      end
     end
 
     context 'with --jobs above the cap' do
@@ -538,24 +616,24 @@ RSpec.describe BandcampDlRb::CLI do
 
       it 'downloads the album behind the url' do
         downloaded = recording_downloader
-        run_cli(['--library', dest, '--url', album_url, 'testuser'])
+        run_cli(['--library', dest, '--url', album_url, '-u', 'testuser'])
         expect(downloaded.map { |d| d[:item]['item_title'] }).to eq(['In Rainbows'])
       end
 
       it 'attaches the redownload url' do
         downloaded = recording_downloader
-        run_cli(['--library', dest, '--url', album_url, 'testuser'])
+        run_cli(['--library', dest, '--url', album_url, '-u', 'testuser'])
         expect(downloaded.first[:item]['redownload_url']).to eq(redownload_url('p403398974'))
       end
 
       it 'reports success' do
         recording_downloader
-        expect(run_cli(['--library', dest, '--url', album_url, 'testuser'])[:exit_code]).to eq(0)
+        expect(run_cli(['--library', dest, '--url', album_url, '-u', 'testuser'])[:exit_code]).to eq(0)
       end
 
       it 'records the synced item ids' do
         recording_downloader
-        run_cli(['--library', dest, '--url', album_url, 'testuser'])
+        run_cli(['--library', dest, '--url', album_url, '-u', 'testuser'])
         state = JSON.parse(File.read(File.join(dest, '.bandcamp-sync.json')))
         expect(state['item_ids']).to eq(['p403398974'])
       end
@@ -570,12 +648,12 @@ RSpec.describe BandcampDlRb::CLI do
 
         it 'exits with 1' do
           recording_downloader
-          expect(run_cli(['--library', dest, '--url', unowned_url, 'testuser'])[:exit_code]).to eq(1)
+          expect(run_cli(['--library', dest, '--url', unowned_url, '-u', 'testuser'])[:exit_code]).to eq(1)
         end
 
         it 'says why' do
           recording_downloader
-          expect(run_cli(['--library', dest, '--url', unowned_url, 'testuser'])[:output])
+          expect(run_cli(['--library', dest, '--url', unowned_url, '-u', 'testuser'])[:output])
             .to include('Not found in collection or no download available')
         end
       end
@@ -1077,12 +1155,6 @@ RSpec.describe BandcampDlRb::CLI do
 
     context 'when the tralbum cannot be parsed' do
       before { stub_request(:get, album_url).to_return(body: '<html>no data here</html>') }
-
-      it { is_expected.to eq({}) }
-    end
-
-    context 'without a username' do
-      let(:options) { { urls: [album_url], username: nil, include_hidden: false } }
 
       it { is_expected.to eq({}) }
     end

@@ -1,4 +1,4 @@
-.TH BANDCAMP_DL_RB 1 "2026-12-19" "bandcamp-dl-rb 1.6.3" "User Commands"
+.TH BANDCAMP_DL_RB 1 "2026-12-19" "bandcamp-dl-rb 1.6.4" "User Commands"
 .SH NAME
 bandcamp_dl_rb \- download your Bandcamp purchases into a Plex-friendly
 music library
@@ -7,7 +7,7 @@ music library
 [\fIoptions\fR] \fB\-u\fR \fIbandcamp-username\fR
 .br
 .B bandcamp_dl_rb
-[\fIoptions\fR] \fB\-\-url\fR \fIurl\fR ...
+[\fIoptions\fR] \fB\-\-url\fR \fIurl\fR ... \fB\-u\fR \fIbandcamp-username\fR
 .br
 .B bandcamp_dl_rb
 \fB\-h\fR | \fB\-\-help\fR
@@ -22,16 +22,15 @@ into a clean
 .IR Artist / Album / track
 layout.
 .PP
-Provide your Bandcamp username with
-.B \-u
-to sync your whole collection, or pass specific
-album or track page URLs with
+Your Bandcamp username is always required; pass it with
+.B \-u.
+On its own it syncs your whole collection. To download exactly what you want,
+add album or track page URLs with
 .B \-\-url,
 item IDs with
 .B \-\-items,
 or a regex with
-.B \-\-filter
-to download exactly what you want.
+.B \-\-filter.
 .PP
 Later runs skip albums whose files are already in the library. A small state
 file,
@@ -70,9 +69,9 @@ it, share it, or leave it in shell history.
 .SS Authentication
 .TP
 .BR \-u ", " \-\-username " " \fINAME\fR
-Bandcamp username whose collection to download. Required unless
-.B \-\-url
-is given. Passing the username as a bare positional argument still works but is
+Bandcamp username whose collection to download. Required, including with
+.B \-\-url.
+Passing the username as a bare positional argument still works but is
 deprecated, prints a warning, and will be removed in a future release.
 .TP
 .BR \-c ", " \-\-cookie-file " " \fIPATH\fR
@@ -101,7 +100,10 @@ ladder described in
 .SS What to download
 .TP
 .BI \-\-url " URL"
-Download a specific album or track by its Bandcamp page URL. Repeatable. The
+Download a specific album or track by its Bandcamp page URL. Repeatable.
+Requires
+.BR \-\-username .
+The
 script finds the item in your collection and reports it as not found (and
 moves on) if it is not owned by your account.
 .TP
@@ -235,7 +237,7 @@ Download the whole collection as FLAC:
 .PP
 .nf
 .RS 4
-bandcamp_dl_rb --library ~/Music/Bandcamp yourname
+bandcamp_dl_rb --library ~/Music/Bandcamp \-u yourname
 .RE
 .fi
 .PP
@@ -243,7 +245,7 @@ Only purchases since a date, as WAV:
 .PP
 .nf
 .RS 4
-bandcamp_dl_rb -l ~/Music/Bandcamp --since 2025-01-01 -f wav yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --since 2025-01-01 -f wav \-u yourname
 .RE
 .fi
 .PP
@@ -253,7 +255,7 @@ Download specific albums or tracks by URL:
 .RS 4
 bandcamp_dl_rb -l ~/Music/Bandcamp \\
     --url https://radiohead.bandcamp.com/album/in-rainbows \\
-    --url https://aphextwin.bandcamp.com/track/windowlicker yourname
+    --url https://aphextwin.bandcamp.com/track/windowlicker \-u yourname
 .RE
 .fi
 .PP
@@ -261,7 +263,7 @@ Preview the run without downloading:
 .PP
 .nf
 .RS 4
-bandcamp_dl_rb -l ~/Music/Bandcamp --dry-run yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --dry-run \-u yourname
 .RE
 .fi
 .PP
@@ -269,7 +271,7 @@ Use a manual cookie file:
 .PP
 .nf
 .RS 4
-bandcamp_dl_rb -l ~/Music/Bandcamp --cookie-file /path/to/cookies.txt yourname
+bandcamp_dl_rb -l ~/Music/Bandcamp --cookie-file /path/to/cookies.txt \-u yourname
 .RE
 .fi
 .SH FILES

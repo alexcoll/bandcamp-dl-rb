@@ -77,6 +77,10 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
     let(:script) { generator.zsh }
     let(:spec_lines) { script.lines.grep(/^    '/) }
 
+    it 'says --url needs a username' do
+      expect(script).to match(/'--url\[[^\]]*requires username\)\]/)
+    end
+
     it 'offers every CLI long option' do
       long_options.each { |long| expect(script).to include(long) }
     end
@@ -113,6 +117,10 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
 
   describe '#fish' do
     let(:script) { generator.fish }
+
+    it 'says --url needs a username' do
+      expect(script).to match(/-l url -d '[^']*requires username/)
+    end
 
     it 'emits one complete line per option, using short flags where defined', :aggregate_failures do
       expect(script.lines.size).to eq(switches.size)
