@@ -124,7 +124,7 @@ module BandcampDlRb
     def valid_requirements?(options)
       return false unless options[:library]
 
-      !options[:username].nil?
+      !options[:username].to_s.strip.empty?
     end
 
     def valid_jobs?(options)
@@ -325,7 +325,7 @@ module BandcampDlRb
         opts.banner = "Usage: #{$PROGRAM_NAME} [options] -u <bandcamp-username>"
         opts.separator ''
         opts.separator 'Downloads Bandcamp purchases and organizes them for Plex.'
-        opts.separator 'Provide --username to sync your collection, or --url/--items for specific items.'
+        opts.separator '--username is required; --url, --items and --filter pick specific items.'
         opts.separator ''
         opts.separator 'Authentication:'
         opts.separator '  The script reads your identity cookie from Firefox or Safari automatically ' \

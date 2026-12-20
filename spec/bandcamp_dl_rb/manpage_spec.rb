@@ -53,6 +53,34 @@ RSpec.describe 'man/bandcamp_dl_rb.1', :parity do
     end
   end
 
+  context 'with the username wording' do
+    # The page as a reader sees it: font macros and escapes removed, on one line.
+    let(:prose) { source.gsub(/\\f[BIR]/, '').gsub(/^\.(?:BR|BI|IR|B|I) /, '').gsub('\\', '').gsub(/\s+/, ' ') }
+
+    let(:examples) do
+      section = source[/^\.SH EXAMPLES(.*?)^\.SH /m, 1]
+      joined = section.gsub(/\\\\\n\s*/, '').gsub('\\', '')
+      joined.lines(chomp: true).grep(/^bandcamp_dl_rb /)
+    end
+
+    it 'says in the description that a username is always required' do
+      expect(prose).to include('Your Bandcamp username is always required')
+    end
+
+    it 'never calls the username optional' do
+      expect(prose).not_to match(/required unless/i)
+    end
+
+    it 'passes -u in the --url synopsis' do
+      expect(prose).to include('--url url ... -u bandcamp-username')
+    end
+
+    it 'passes the username with -u in every example', :aggregate_failures do
+      expect(examples).not_to be_empty
+      expect(examples).to all(match(/ -u yourname$/))
+    end
+  end
+
   context 'when the gem is built' do
     it 'ships in the built gem' do
       spec = Gem::Specification.load(File.expand_path('../../bandcamp-dl-rb.gemspec', __dir__))
