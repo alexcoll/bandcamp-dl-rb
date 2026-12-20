@@ -172,6 +172,22 @@ RSpec.describe BandcampDlRb::Client do
 
       it { is_expected.to be_nil }
     end
+
+    context 'with a value for a removed page' do
+      subject(:pagedata) { client.get_pagedata(profile_url, gone: :gone) }
+
+      [404, 410].each do |status|
+        it "returns it on #{status}" do
+          stub_request(:get, profile_url).to_return(status: status)
+          expect(pagedata).to eq(:gone)
+        end
+      end
+
+      it 'still returns nil on a server error' do
+        stub_request(:get, profile_url).to_return(status: 500)
+        expect(pagedata).to be_nil
+      end
+    end
   end
 
   describe '#get_html' do
