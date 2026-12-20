@@ -266,6 +266,52 @@ RSpec.describe BandcampDlRb::Downloader do
     end
   end
 
+  describe '.album_exists?' do
+    subject(:exists) { described_class.album_exists?(album_dir) }
+
+    include_context 'with a temporary directory'
+
+    let(:library) { dest }
+    let(:artist) { 'Radiohead' }
+    let(:title) { 'Kid A' }
+    let(:album_dir) do
+      described_class.album_dir_for({ 'band_name' => artist, 'item_title' => title }, library)
+    end
+    let(:track_dir) { album_dir }
+
+    before do
+      FileUtils.mkdir_p([album_dir, track_dir])
+      FileUtils.touch(File.join(track_dir, '01 Everything In Its Right Place.flac'))
+    end
+
+    ['[Remastered]', '{Deluxe}'].each do |tag|
+      context "with #{tag} in the album title" do
+        let(:title) { "Kid A #{tag}" }
+
+        it { is_expected.to be(true) }
+      end
+
+      context "with #{tag} in the artist name" do
+        let(:artist) { "Radiohead #{tag}" }
+
+        it { is_expected.to be(true) }
+      end
+
+      context "with #{tag} in the library path" do
+        let(:library) { File.join(dest, "Music #{tag}") }
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    context 'when only a sibling matching the title as a pattern has a track' do
+      let(:title) { 'Kid A [Remastered]' }
+      let(:track_dir) { File.join(library, artist, 'Kid A R') }
+
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe '.download_album' do
     subject(:outcome) { described_class.download_album(client, item, dest, 'flac', **extra) }
 
