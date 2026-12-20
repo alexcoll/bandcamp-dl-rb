@@ -286,7 +286,7 @@ module BandcampDlRb
     end
 
     def self.album_exists?(album_dir)
-      Dir.glob(File.join(album_dir, '*.{flac,mp3,wav,zip,m4a,aiff,ogg}')).any?
+      Dir.glob('*.{flac,mp3,wav,zip,m4a,aiff,ogg}', base: album_dir).any?
     end
 
     def self.temp_dir_for(item = nil, temp_dir = nil, **options)
