@@ -337,8 +337,6 @@ module BandcampDlRb
       download_items(client, items, options)
       write_state_file(items, options)
       print_summary(stats, items, options)
-      # Unavailable items are left out on purpose: they stay unavailable from
-      # one run to the next, so they would fail every scheduled sync.
       stats[:failed].positive? ? 1 : 0
     end
 
