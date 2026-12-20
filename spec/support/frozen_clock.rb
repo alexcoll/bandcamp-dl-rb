@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# A stand-in for the monotonic clock, so specs can decide exactly when time
-# passes. Repaint throttling and throughput measurement both read
-# Process.clock_gettime, and leaving that to the real clock makes examples
-# depend on how fast the machine runs them.
 class FrozenClock
   def initialize(now = 1000.0)
     @now = now
@@ -17,8 +13,6 @@ class FrozenClock
   end
 end
 
-# Takes over the monotonic clock for the example. Include the context, then
-# call freeze_clock in a before hook and move time on with tick.
 RSpec.shared_context 'with a frozen clock' do
   let(:clock) { FrozenClock.new }
 

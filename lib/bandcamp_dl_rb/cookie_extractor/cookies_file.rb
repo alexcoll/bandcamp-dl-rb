@@ -2,9 +2,7 @@
 
 module BandcampDlRb
   class CookieExtractor
-    # Reads the Bandcamp `identity` cookie from a Netscape-style cookies.txt file.
     class CookiesFile
-      # Returns the identity cookie value, or nil if none is found.
       def self.load_from(path)
         return nil unless path && File.exist?(path)
 
@@ -23,7 +21,7 @@ module BandcampDlRb
         return nil unless fields.length >= 7
 
         _domain, _flag, _path, _secure, _expires, name, value = fields
-        value if name == 'identity' && fields[0].include?('bandcamp.com')
+        value if name == 'identity' && BandcampDlRb.bc_host?(fields[0].downcase)
       end
     end
   end

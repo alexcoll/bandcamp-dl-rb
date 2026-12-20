@@ -2,29 +2,17 @@
 
 module BandcampDlRb
   class CookieExtractor
-    # Reads the Bandcamp `identity` cookie from the Safari binary cookies file.
-    #
-    # macOS stores Safari cookies in a custom binary format (Cookies.binarycookies)
-    # whose values are stored in plaintext, so no decryption is needed.
     class Safari
       COOKIES_FILE = 'Cookies.binarycookies'
       MAGIC = 'cook'
       IDENTITY = 'identity'
-      HOST_HINT = 'bandcamp.com'
       MODERN_CONTAINER = 'Library/Containers/com.apple.Safari/Data/Library/Cookies'
       LEGACY_PATH = 'Library/Cookies'
 
-      # Returns the identity cookie value, or nil if none is found.
       def self.find(path = nil)
         new(path).find
       end
 
-      # Returns the path to the default macOS Safari cookies file.
-      #
-      # Safari was historically bundled into ~/Library/Cookies, but on macOS
-      # Monterey+ it is sandboxed and the file lives under the app container at
-      # ~/Library/Containers/com.apple.Safari/Data/... The first candidate that
-      # exists is returned so both layouts are supported.
       def self.cookies_path
         [MODERN_CONTAINER, LEGACY_PATH].each do |dir|
           candidate = File.join(Dir.home, dir, COOKIES_FILE)
@@ -46,9 +34,6 @@ module BandcampDlRb
         nil
       end
 
-      # Parses raw .binarycookies bytes and returns the identity cookie value,
-      # or nil if none is found. All offsets are unsigned big/little-endian as
-      # documented for the format.
       def parse(data)
         cookies(data).each do |cookie|
           return cookie[:value] if identity_cookie?(cookie)
@@ -139,7 +124,11 @@ module BandcampDlRb
       end
 
       def identity_cookie?(cookie)
-        cookie[:name] == IDENTITY && cookie[:url].to_s.include?(HOST_HINT)
+        cookie[:name] == IDENTITY && BandcampDlRb.bc_host?(host_of(cookie[:url]))
+      end
+
+      def host_of(url)
+        url.to_s.downcase[%r{\A(?:https?://)?([^/:]*)}, 1]
       end
     end
   end

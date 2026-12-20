@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module BandcampDlRb
-  # Thin HTTP client that authenticates to Bandcamp's undocumented collection
-  # API using the user's `identity` session cookie.
   class Client
     USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'
     MAX_PAGES = 500
@@ -113,10 +111,8 @@ module BandcampDlRb
       nil
     end
 
-    # Collection entries are keyed by sale item ("p403398974"), a different
-    # keyspace from the tralbum id carried by a Bandcamp page URL
-    # ("a1546900568"), so the two are joined on the tralbum identity that every
-    # collection item also carries.
+    # Collection keys are sale item ids, not the tralbum ids in page URLs, so the
+    # two are joined on each item's tralbum identity.
     def find_item_in_collection(items, tralbum)
       tralbum_id = tralbum['tralbum_id'].to_s
       tralbum_type = tralbum['tralbum_type'].to_s
@@ -197,11 +193,8 @@ module BandcampDlRb
       fetch_pages(items, last_token, fan_id, fetcher)
     end
 
-    # Walks the collection until the API reports no more pages. Bandcamp's
-    # `count` is a page size, not a budget: consecutive pages overlap heavily
-    # (a 100-item page advances the cursor by only ~20 new items), so the item
-    # count advertised on the profile page cannot be used to decide when to
-    # stop. `more_available` is the only reliable end-of-collection signal.
+    # `count` is a page size, not a budget: consecutive pages overlap heavily, so
+    # only `more_available` marks the end of the collection.
     def fetch_pages(items, last_token, fan_id, fetcher)
       pages = 0
       while last_token && pages < MAX_PAGES
@@ -218,9 +211,7 @@ module BandcampDlRb
       items
     end
 
-    # A response ends paging when the server says so, when it hands back no
-    # token, or when the token fails to advance. The token can also stall on
-    # an empty page, which would otherwise loop forever.
+    # The token can stall on an empty page, which would otherwise loop forever.
     def last_page?(resp, previous_token)
       return true unless resp['more_available']
 
@@ -231,8 +222,6 @@ module BandcampDlRb
       fetcher == :fetch_hidden_items ? 'hidden' : 'collection'
     end
 
-    # The starting cursor for a scope, or nil when the profile page's embedded
-    # cache already covers the whole scope and there is nothing left to page.
     def start_token(pagedata, scope)
       return nil if pagedata['item_cache'][scope.to_s].nil?
 
@@ -261,11 +250,7 @@ module BandcampDlRb
     def in_date_range?(item, since, until_date)
       return true unless item['purchased']
 
-      # --since/--until are parsed into Date, but Bandcamp's `purchased` field
-      # is a timestamp string. Comparing a Time against a Date raises
-      # ArgumentError ("comparison of Time with Date failed"), which the rescue
-      # below swallowed into `true` -- so both filters silently kept every item.
-      # Reduce the timestamp to a Date so the comparison is defined.
+      # Comparing a Time with a Date raises, which the rescue would turn into `true`.
       purchased = Time.parse(item['purchased']).to_date
       (since.nil? || purchased >= since) && (until_date.nil? || purchased < until_date)
     rescue StandardError
@@ -292,6 +277,5 @@ module BandcampDlRb
     end
   end
 
-  # Backwards-compatible alias.
   BandcampClient = Client unless const_defined?(:BandcampClient)
 end

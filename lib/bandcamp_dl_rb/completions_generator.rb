@@ -3,8 +3,6 @@
 require 'fileutils'
 
 module BandcampDlRb
-  # Generates shell completion scripts from the CLI's OptionParser so they can
-  # never drift from the options the program actually defines.
   class CompletionsGenerator
     FILES = {
       bash: 'bandcamp_dl_rb.bash',
@@ -58,14 +56,11 @@ module BandcampDlRb
         words = "$#{variable_name(switch)}"
         "    #{tokens(switch).join('|')}) COMPREPLY=( $(compgen -W \"#{words}\" -- \"$cur\") ); return ;;"
       end
-      # Any other option that takes a free-form argument: offer nothing.
       free_form = (@switches.select(&:arg) - enumerated_switches.keys).flat_map { |switch| tokens(switch) }
       free_form.empty? ? enum : enum << "    #{free_form.join('|')}) return ;;"
     end
 
-    # { switch => [values] } for options restricted to a fixed set of values.
-    # OptionParser gives bare --no-* flags a boolean pattern too, so only
-    # switches that take an argument count.
+    # OptionParser gives bare --no-* flags a boolean pattern too.
     def enumerated_switches
       @enumerated_switches ||= @switches.select { |switch| switch.arg && switch.pattern.is_a?(Hash) }
                                         .to_h { |switch| [switch, switch.pattern.keys.map(&:to_s)] }
