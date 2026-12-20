@@ -164,17 +164,35 @@ module BandcampDlRb
 
     # rubocop:disable Metrics/ParameterLists
     def self.download_album(client, item, dest_dir, format, force: false, unzip: true, encoding: nil,
-                            temp_dir: nil, tmp_dir: nil, temp_directory: nil, scratch_dir: nil)
+                            temp_dir: nil, tmp_dir: nil, temp_directory: nil, scratch_dir: nil, state: nil)
       # rubocop:enable Metrics/ParameterLists
       album_dir = album_dir_for(item, dest_dir)
       label = album_label(album_dir)
+      return :skipped if !force && already_have?(item, album_dir, label, format, state)
+
       FileUtils.mkdir_p(album_dir)
+      temp_opts = { temp_dir: temp_dir, tmp_dir: tmp_dir, temp_directory: temp_directory, scratch_dir: scratch_dir }
+      result = fetch_album(client, item, album_dir, format, temp_opts, unzip: unzip, encoding: encoding)
+      state&.record(item, format) if result == :downloaded
+      result
+    end
 
-      if album_exists?(album_dir) && !force
-        BandcampDlRb.log "  Skipping: #{label} (already exists)"
-        return :skipped
+    def self.already_have?(item, album_dir, label, format, state)
+      if state&.downloaded?(StateFile.key_for(item))
+        BandcampDlRb.log "  Skipping: #{label} (already downloaded)"
+        return true
       end
+      return false unless album_exists?(album_dir)
 
+      state&.record(item, format)
+      BandcampDlRb.log "  Skipping: #{label} (already exists)"
+      true
+    end
+
+    # rubocop:disable Metrics/ParameterLists
+    def self.fetch_album(client, item, album_dir, format, temp_opts, unzip:, encoding:)
+      # rubocop:enable Metrics/ParameterLists
+      label = album_label(album_dir)
       BandcampDlRb.log "  Downloading: #{label}"
       pagedata = client.get_pagedata(item['redownload_url'], gone: :gone)
       failure = page_failure(pagedata)
@@ -189,8 +207,7 @@ module BandcampDlRb
       save_cover(client, dl, album_dir)
       save_album_info(pagedata, album_dir)
 
-      tmp_dir = temp_dir_for(item, temp_dir: temp_dir, tmp_dir: tmp_dir,
-                                   temp_directory: temp_directory, scratch_dir: scratch_dir)
+      tmp_dir = temp_dir_for(item, **temp_opts)
       tmp_file = download_to_temp(client, dl, tmp_dir, label: label)
       return :failed unless tmp_file
 
