@@ -415,8 +415,13 @@ the library, not by reading this file:
 | `0`  | Success, including runs where albums were skipped or unavailable. Also returned by `--dry-run`, `--help` and `--version` |
 | `1`  | Failure: invalid arguments, no identity cookie, no downloadable items found, or one or more downloads failed |
 
-A run with failed downloads still finishes the remaining items, writes the
-state file and prints the summary before exiting `1`.
+An album whose download page no longer exists (HTTP 404 or 410) counts as
+unavailable, not failed.
+
+A download reported as failed does not stop the run: the remaining items are
+processed, the state file is written and the summary is printed before exiting
+`1`. An unexpected error, such as a full disk, still stops a serial run
+(`--jobs 1`, the default) immediately.
 
 ---
 

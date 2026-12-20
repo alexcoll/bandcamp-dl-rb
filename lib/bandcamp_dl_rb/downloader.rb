@@ -198,11 +198,9 @@ module BandcampDlRb
       end
 
       BandcampDlRb.log "  Downloading: #{label}"
-      pagedata = client.get_pagedata(item['redownload_url'])
-      unless pagedata
-        BandcampDlRb.log '    Failed to load the download page'
-        return :failed
-      end
+      pagedata = client.get_pagedata(item['redownload_url'], gone: :gone)
+      failure = page_failure(pagedata)
+      return failure if failure
 
       dl = get_download_url(client, nil, format, pagedata: pagedata)
       unless dl
@@ -296,6 +294,17 @@ module BandcampDlRb
 
     def self.contained_in?(path, root)
       File.expand_path(path).start_with?(File.expand_path(root) + File::SEPARATOR)
+    end
+
+    def self.page_failure(pagedata)
+      case pagedata
+      when :gone
+        BandcampDlRb.log '    The download page no longer exists'
+        :unavailable
+      when nil
+        BandcampDlRb.log '    Failed to load the download page'
+        :failed
+      end
     end
 
     def self.album_exists?(album_dir)

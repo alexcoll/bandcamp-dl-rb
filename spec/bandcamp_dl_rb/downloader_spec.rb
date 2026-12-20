@@ -404,6 +404,24 @@ RSpec.describe BandcampDlRb::Downloader do
       it { is_expected.to eq(:failed) }
     end
 
+    context 'with a download page that answers with an HTTP error' do
+      before { allow(client).to receive(:get_pagedata).and_call_original }
+
+      [404, 410].each do |status|
+        it "is unavailable on #{status}" do
+          stub_request(:get, item['redownload_url']).to_return(status: status)
+          expect(outcome).to eq(:unavailable)
+        end
+      end
+
+      [429, 500].each do |status|
+        it "is failed on #{status}" do
+          stub_request(:get, item['redownload_url']).to_return(status: status)
+          expect(outcome).to eq(:failed)
+        end
+      end
+    end
+
     context 'when the download fails' do
       let(:archive) { 'never served' }
 
