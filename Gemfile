@@ -2,10 +2,7 @@
 
 source 'https://rubygems.org'
 
-ruby '>= 3.4'
-
-gem 'rubyzip', '>= 3.0'
-gem 'sqlite3', '>= 2.0'
+gemspec
 
 group :development, :test do
   gem 'rake', '>= 13.4'
