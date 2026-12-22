@@ -194,7 +194,7 @@ module BandcampDlRb
       tmp_file = download_to_temp(client, dl, tmp_dir, label: label)
       return :failed unless tmp_file
 
-      placed = place_download(tmp_file, album_dir, unzip: unzip, encoding: encoding)
+      placed = place_download(tmp_file, album_dir, unzip: unzip, encoding: encoding, force: force)
       placed ? :downloaded : :failed
     end
 
@@ -396,17 +396,19 @@ module BandcampDlRb
       Progress.current.start(label, total: size_bytes(download))
     end
 
-    def self.place_download(tmp_file, album_dir, unzip: true, encoding: nil)
+    def self.place_download(tmp_file, album_dir, unzip: true, encoding: nil, force: false)
       unless zip_file?(tmp_file)
         FileUtils.cp(tmp_file, album_dir)
         BandcampDlRb.log "    Saved to #{album_dir}"
         return true
       end
 
-      return true if unzip && extract_zip(tmp_file, album_dir, encoding: encoding)
+      return keep_zip(tmp_file, album_dir) unless unzip
+      return true if extract_zip(tmp_file, album_dir, encoding: encoding, force: force)
 
-      # Keep the archive rather than fail: the ensure below would delete the only copy.
+      # Keep the archive: the ensure below would delete the only copy.
       keep_zip(tmp_file, album_dir)
+      false
     ensure
       FileUtils.rm_rf(File.dirname(tmp_file))
     end
@@ -426,23 +428,60 @@ module BandcampDlRb
       "#{File.basename(album_dir)}.zip"
     end
 
-    def self.extract_zip(tmp_file, album_dir, encoding: nil)
-      Zip::File.open(tmp_file) do |zip|
-        zip.each do |entry|
-          basename = entry_basename(entry.name, encoding)
-          next if basename.nil?
-          next unless extractable_entry?(basename)
-
-          next if existing_cover?(basename, album_dir)
-
-          entry.extract(basename, destination_directory: album_dir)
-        end
+    def self.extract_zip(tmp_file, album_dir, encoding: nil, force: false)
+      if force
+        refresh_from_zip(tmp_file, album_dir, encoding)
+      else
+        extract_entries(tmp_file, album_dir, album_dir, encoding)
       end
       BandcampDlRb.log "    Extracted to #{album_dir}"
       true
     rescue StandardError => e
       BandcampDlRb.log "    Error extracting zip: #{e.message}"
       false
+    end
+
+    def self.refresh_from_zip(tmp_file, album_dir, encoding)
+      written = Dir.mktmpdir('.refresh-', album_dir) do |staging|
+        extract_entries(tmp_file, album_dir, staging, encoding)
+        Dir.children(staging).each { |name| File.rename(File.join(staging, name), File.join(album_dir, name)) }
+      end
+      kept_zip = File.join(album_dir, zip_name(album_dir))
+      FileUtils.rm_f(kept_zip) if superseded_zip?(kept_zip, written, encoding)
+    end
+
+    # A kept zip may be the only copy of a format this refresh did not write.
+    def self.superseded_zip?(zip_path, written, encoding)
+      fresh = audio_extensions(written)
+      !fresh.empty? && (audio_extensions(zip_basenames(zip_path, encoding)) - fresh).empty?
+    end
+
+    def self.audio_extensions(names)
+      names.grep(AUDIO_EXTENSIONS) { |name| File.extname(name).downcase }.uniq
+    end
+
+    # An unreadable zip holds nothing worth keeping.
+    def self.zip_basenames(path, encoding)
+      Zip::File.open(path) do |zip|
+        zip.filter_map { |entry| entry_basename(entry.name, encoding) }
+           .select { |name| extractable_entry?(name) }
+      end
+    rescue Zip::Error
+      []
+    end
+
+    def self.extract_entries(tmp_file, album_dir, target_dir, encoding)
+      Zip::File.open(tmp_file) do |zip|
+        zip.each do |entry|
+          basename = entry_basename(entry.name, encoding)
+          next if basename.nil?
+          next unless extractable_entry?(basename)
+
+          next if [album_dir, target_dir].any? { |dir| existing_cover?(basename, dir) }
+
+          entry.extract(basename, destination_directory: target_dir)
+        end
+      end
     end
 
     # rubyzip returns raw bytes when the archive's UTF-8 flag (bit 11) is unset.

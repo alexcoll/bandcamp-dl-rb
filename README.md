@@ -413,7 +413,14 @@ the library, not by reading this file:
 
 - A file that looks like `Radiohead/Kid A/01 Everything In Its Right Place.flac`
   exists in the library → skipped (unless `--force`).
-- Use `--force` to ignore this and re-download everything.
+- Use `--force` to ignore this and re-download everything. Only files with the
+  same name are replaced: tracks in another format or since renamed on Bandcamp
+  stay, and with `--no-unzip` extracted tracks are not touched.
+- A forced, extracting download also removes an earlier `<Album>.zip`, unless
+  the zip holds an audio format that was not just extracted.
+- If an album zip can't be extracted, it is kept in the album folder as
+  `<Album>.zip` and the album is counted as *Failed*. Under `--force`, the
+  existing tracks are left as they were.
 
 ---
 
