@@ -921,6 +921,19 @@ RSpec.describe BandcampDlRb::CLI do
           expect([result[:exit_code], downloaded]).to eq([1, []])
         end
 
+        it 'says the listed ids are limited to the date range' do
+          recording_downloader
+          result = run_cli(['--library', dest, '--items', 'a100', '--since', '2024-01-01', 'testuser'])
+          expect(result[:output])
+            .to include('Available item IDs (purchased within the --since/--until range): a200, t300')
+        end
+
+        it 'lists the ids without a qualifier when no date is given' do
+          recording_downloader
+          result = run_cli(['--library', dest, '--items', 'a999', 'testuser'])
+          expect(result[:output]).to include('Available item IDs: a100, a200, t300')
+        end
+
         it 'fails without downloading when the whole collection is out of range' do
           downloaded = recording_downloader
           result = run_cli(['--library', dest, '--items', 'a100', '--since', '2030-01-01', 'testuser'])
@@ -941,6 +954,20 @@ RSpec.describe BandcampDlRb::CLI do
           downloaded = recording_downloader
           result = run_cli(['--library', dest, '--filter', 'aphex', '--until', '2024-01-01', 'testuser'])
           expect([result[:exit_code], downloaded]).to eq([1, []])
+        end
+      end
+
+      context 'with an item purchased on the boundary date' do
+        let(:collection_items) do
+          [sale_item(id: 400, artist: 'Boards of Canada', title: 'Geogaddi', 'purchased' => '01 Jan 2024 00:00:00 GMT')]
+        end
+
+        it 'keeps it for --since on that date' do
+          expect(downloaded_keys('--filter', 'geogaddi', '--since', '2024-01-01')).to eq(['a400'])
+        end
+
+        it 'drops it for --until on that date' do
+          expect(downloaded_keys('--filter', 'geogaddi', '--until', '2024-01-01')).to eq([])
         end
       end
 
@@ -985,8 +1012,6 @@ RSpec.describe BandcampDlRb::CLI do
         end
       end
 
-      # --url shares a per-instance collection cache; a date-filtered run must
-      # not be what a later, unfiltered lookup reads from.
       context 'with a --url run following a date-filtered run on the same instance' do
         before { allow(BandcampDlRb).to receive(:log) }
 

@@ -113,14 +113,11 @@ module BandcampDlRb
       @err.puts(options[:parser])
     end
 
-    # A --url names one purchase outright, so a date range alongside it is a
-    # mistake: applying it would skip the very item that was asked for.
     def valid_url_dates?(options)
       return true if options[:urls].empty?
       return true unless options[:since] || options[:until_date]
 
-      @err.puts 'ERROR: --since/--until cannot be combined with --url.'
-      @err.puts(options[:parser])
+      usage_error('--since/--until cannot be combined with --url.', options)
       false
     end
 
@@ -228,12 +225,18 @@ module BandcampDlRb
       items = client.filter_by_ids(all_items, options[:items])
       if items.empty?
         BandcampDlRb.log "\nNo matching items found for: #{options[:items]}"
-        BandcampDlRb.log "Available item IDs: #{all_items.keys.join(', ')}"
+        BandcampDlRb.log "#{available_ids_label(options)}: #{all_items.keys.join(', ')}"
         return nil
       end
 
       BandcampDlRb.log "Matched #{items.length} item(s) from collection."
       items
+    end
+
+    def available_ids_label(options)
+      return 'Available item IDs' unless options[:since] || options[:until_date]
+
+      'Available item IDs (purchased within the --since/--until range)'
     end
 
     def filter_collection_by_regex(client, options)
