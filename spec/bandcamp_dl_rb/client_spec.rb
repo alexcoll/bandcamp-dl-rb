@@ -258,8 +258,6 @@ RSpec.describe BandcampDlRb::Client do
       it { is_expected.to eq({}) }
     end
 
-    # Bandcamp documents none of this blob, so a private profile or a changed
-    # page layout can drop or retype any part of it.
     context 'when the page has an unexpected shape' do
       let(:message) do
         "Could not read collection data for 'testuser'; " \
@@ -304,12 +302,40 @@ RSpec.describe BandcampDlRb::Client do
       end
     end
 
-    # The shape check must not reject pages that are merely sparse.
     context 'when the collection is empty' do
       let(:albums) { [] }
 
       it 'does not report an unreadable page' do
         expect { items }.not_to output(/Could not read collection data/).to_stderr
+      end
+    end
+
+    context 'when the cached collection holds an entry that is not an object' do
+      let(:blob) do
+        collection_blob(albums).tap { |page| page['item_cache']['collection']['junk'] = 'private' }
+      end
+
+      it 'keeps the real items' do
+        expect(items.keys).to eq(['a100'])
+      end
+    end
+
+    context 'when redownload_urls is not an object' do
+      let(:blob) do
+        collection_blob(albums).tap { |page| page['collection_data']['redownload_urls'] = [] }
+      end
+
+      it 'drops the items it cannot link' do
+        expect(items).to eq({})
+      end
+    end
+
+    context 'when hidden items are requested but the hidden cache is not an object' do
+      let(:blob) { collection_blob(albums).tap { |page| page['item_cache']['hidden'] = [] } }
+      let(:options) { { include_hidden: true } }
+
+      it 'keeps the visible items' do
+        expect(items.keys).to eq(['a100'])
       end
     end
 

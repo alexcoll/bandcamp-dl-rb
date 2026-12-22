@@ -176,10 +176,9 @@ module BandcampDlRb
 
     def cached_items(cache, data)
       items = {}
-      cache&.each_value do |item|
-        items[item_key(item)] = item
-      end
-      urls = data['redownload_urls'] || {}
+      cache.each_value { |item| items[item_key(item)] = item if item.is_a?(Hash) } if cache.is_a?(Hash)
+      urls = data['redownload_urls']
+      urls = {} unless urls.is_a?(Hash)
       items.each { |key, item| item['redownload_url'] = urls[key] if urls[key] }
       items
     end

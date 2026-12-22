@@ -1,11 +1,7 @@
 # frozen_string_literal: true
 
 module BandcampDlRb
-  # Bandcamp documents none of the pagedata blob on a profile page, so the parts
-  # Client#get_collection dereferences are checked once, up front, rather than
-  # crashing on a nil further down.
   module ProfilePage
-    # Why +pagedata+ cannot be used, or nil when it can.
     def self.problem(pagedata, username)
       if pagedata.is_a?(Hash) && !pagedata.key?('collection_count')
         "No collection info found. Is '#{username}' your correct Bandcamp username?"
