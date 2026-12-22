@@ -10,7 +10,7 @@ library.
 - FLAC by default, with automatic fallback through a quality ladder
 - Outputs to a clean `Artist/Album/track` layout
 - Sync your whole collection, or download specific albums via **URL** or by **item ID**
-- Fast re-runs: albums already in your library are skipped
+- Fast re-runs: albums you've downloaded before are skipped, even after you move or rename them
 - Cross-platform: macOS and Linux
   - Windows support via WSL. Untested in native windows
 
@@ -29,8 +29,8 @@ library.
        <Album Name>/
          track.flac
    ```
-5. Skips albums whose audio files are already in the library, and writes a
-   `.bandcamp-sync.json` record after each run.
+5. Records each album it downloads in `.bandcamp-sync.json`, and skips
+   recorded albums on later runs, even if you've moved or renamed their folders.
 6. Saves **cover art** (`cover.jpg`, fetched from Bandcamp's CDN) and a small
    **`album.json`** sidecar (release date, label, credits, tracklist) next to
    each album's audio.
@@ -227,12 +227,12 @@ Downloads your Bandcamp purchases and organizes them into a music library.
 | `--filter REGEX`             | Download only items whose artist or title matches a regex (requires `-u`)  |
 | `-j, --jobs N`               | Download up to `N` albums in parallel (1-16, default: `1`)       |
 | `--page-size N`              | Collection items per page request (1-500, default: `100`)        |
-| `--force`                    | Re-download even if the album already exists                     |
+| `--force`                    | Re-download even if the album was downloaded before              |
 | `--no-unzip`                 | Save album downloads as ZIPs without extracting track files      |
 | `--entry-encoding ENC`       | Source encoding for non-UTF-8 zip entry names (default: CP932, then CP437) |
 | `--temp-dir PATH`            | Directory for temporary download files (default: a cache dir on disk). Override to place working files on a specific filesystem. Partial downloads older than 24h left there by interrupted runs are removed at startup, with a line reporting the count and space freed |
-| `--state-file PATH`          | Path to the sync state file (default: `<library>/.bandcamp-sync.json`). Parent directory is created if missing |
-| `--no-state-file`            | Do not write a sync state file at all |
+| `--state-file PATH`          | Path for the state file recording downloaded albums (default: `<library>/.bandcamp-sync.json`). Parent directory is created if missing |
+| `--no-state-file`            | Do not read or write a state file; skip only albums found in the library |
 | `--dry-run`                  | List what would be downloaded without downloading                |
 | `--no-progress`              | Do not draw progress bars for in-flight downloads               |
 | `--progress-interval SECONDS` | Repaint progress bars at most once every `SECONDS` seconds (default: `1.0`) |
@@ -394,11 +394,47 @@ If nothing is available, the album is reported as *Unavailable* and skipped.
 
 ## Re-runs & state
 
-The script writes `.bandcamp-sync.json` into your library directory after each
-run, recording the sync timestamp, username, and the item IDs it saw. New
-purchases are detected and downloaded on the next run.
+The script keeps a record of every album it has downloaded in
+`.bandcamp-sync.json` in your library directory. Each album is listed by its
+Bandcamp item ID, so it stays recorded however you move or rename its
+folder:
 
-To keep that file out of your library — useful when the library is a scanned or
+```json
+{
+  "version": 2,
+  "last_sync": "2026-12-19T14:02:11-05:00",
+  "username": "yourname",
+  "downloaded": {
+    "a100": { "artist": "Radiohead", "title": "Kid A",
+              "format": "flac", "downloaded_at": "2026-12-19T13:58:40-05:00" }
+  }
+}
+```
+
+Each album is checked in this order:
+
+1. It's recorded in the state file → skipped.
+2. Its usual folder (`<library>/<Artist>/<Album>`) already has audio → skipped,
+   and recorded (with no `format`, since the files may be any) so later runs
+   know about it. This is how a library downloaded before the state file
+   existed gets picked up.
+3. Otherwise it's downloaded, and recorded once the download succeeds. Failed
+   and unavailable albums aren't recorded, so the next run tries them again.
+
+The file is saved after each download, so a run that is interrupted keeps what
+it finished. `--force` ignores the record and downloads again. To get back a
+single album you deleted, remove its entry from the file. `--dry-run` applies both
+checks, lists only the albums that would be downloaded, and doesn't change the
+file.
+
+If the file can't be read (for example, it isn't valid JSON) or can't be
+written, the run stops before downloading anything rather than ignore it and
+re-download every album you've moved. The same goes for a file written by a
+newer version of this tool. The writability check runs after logging in, so a
+failed login doesn't touch the file. Fix or delete the file, or pass
+`--no-state-file`.
+
+To keep the file out of your library — useful when the library is a scanned or
 synced mount — point it elsewhere:
 
 ```bash
@@ -406,14 +442,8 @@ bandcamp_dl_rb --library ~/Music/Bandcamp --state-file ~/.cache/bandcamp-sync.js
 ```
 
 The argument is a literal file path, and its parent directory is created if it
-doesn't exist. `--no-state-file` skips writing it entirely.
-
-Note that already-downloaded albums are skipped based on the files present in
-the library, not by reading this file:
-
-- A file that looks like `Radiohead/Kid A/01 Everything In Its Right Place.flac`
-  exists in the library → skipped (unless `--force`).
-- Use `--force` to ignore this and re-download everything.
+doesn't exist. `--no-state-file` neither reads nor writes it, so only albums
+whose folders are in the library are skipped.
 
 ---
 
@@ -428,7 +458,7 @@ An album whose download page no longer exists (HTTP 404 or 410) counts as
 unavailable, not failed.
 
 A download reported as failed does not stop the run: the remaining items are
-processed, the state file is written and the summary is printed before exiting
+processed, the state file is updated and the summary is printed before exiting
 `1`. An unexpected error, such as a full disk, still stops a serial run
 (`--jobs 1`, the default) immediately.
 

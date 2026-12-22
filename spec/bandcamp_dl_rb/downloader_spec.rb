@@ -423,6 +423,135 @@ RSpec.describe BandcampDlRb::Downloader do
       end
     end
 
+    context 'with a state file' do
+      let(:state_path) { File.join(dest, '.bandcamp-sync.json') }
+      let(:state) { BandcampDlRb::StateFile.load(state_path) }
+      let(:extra) { { state: state } }
+
+      def reloaded
+        BandcampDlRb::StateFile.load(state_path)
+      end
+
+      context 'when the album is recorded but its folder is gone' do
+        before { state.record(item, 'flac') }
+
+        it { is_expected.to eq(:skipped) }
+
+        it 'does not download it' do
+          outcome
+          expect(a_request(:get, download_url)).not_to have_been_made
+        end
+
+        it 'does not recreate the folder' do
+          outcome
+          expect(File).not_to exist(album_dir)
+        end
+      end
+
+      context 'when the folder has audio but the album is not recorded' do
+        before do
+          FileUtils.mkdir_p(album_dir)
+          FileUtils.touch(File.join(album_dir, '01.flac'))
+        end
+
+        it { is_expected.to eq(:skipped) }
+
+        it 'records the album' do
+          outcome
+          expect(state.downloaded?('a7')).to be(true)
+        end
+
+        it 'leaves the save to the end of the run' do
+          outcome
+          expect(File).not_to exist(state_path)
+        end
+
+        it 'does not claim a format it did not download' do
+          outcome
+          state.save
+          expect(JSON.parse(File.read(state_path))['downloaded']['a7']['format']).to be_nil
+        end
+      end
+
+      context 'when the download succeeds' do
+        it { is_expected.to eq(:downloaded) }
+
+        it 'records the album with its format' do
+          outcome
+          expect(JSON.parse(File.read(state_path))['downloaded']['a7']).to include('format' => 'flac')
+        end
+      end
+
+      context 'when the state file cannot be written after the download' do
+        before { allow(state).to receive(:record).and_raise(BandcampDlRb::StateFile::Error, 'disk full') }
+
+        it { is_expected.to eq(:downloaded) }
+
+        it 'warns instead of failing the album' do
+          expect { outcome }.to output(/WARNING: disk full/).to_stderr
+        end
+      end
+
+      context 'when the album folder is moved after downloading' do
+        before do
+          described_class.download_album(client, item, dest, 'flac', state: state)
+          FileUtils.mv(album_dir, File.join(dest, 'Moved'))
+        end
+
+        it { is_expected.to eq(:skipped) }
+
+        it 'downloads only once' do
+          outcome
+          expect(a_request(:get, download_url)).to have_been_made.once
+        end
+
+        it 'does not recreate the old folder' do
+          outcome
+          expect(File).not_to exist(album_dir)
+        end
+      end
+
+      context 'when the album offers no download' do
+        let(:pagedata) { { 'download_items' => [] } }
+
+        it { is_expected.to eq(:unavailable) }
+
+        it 'does not record the album' do
+          outcome
+          expect(reloaded.downloaded?('a7')).to be(false)
+        end
+      end
+
+      context 'when the download fails' do
+        let(:pagedata) { nil }
+
+        it { is_expected.to eq(:failed) }
+
+        it 'does not record the album' do
+          outcome
+          expect(reloaded.downloaded?('a7')).to be(false)
+        end
+      end
+
+      context 'with --force on a recorded album' do
+        let(:extra) { { state: state, force: true } }
+
+        before { state.record(item, 'flac') }
+
+        it { is_expected.to eq(:downloaded) }
+
+        it 'downloads it again' do
+          outcome
+          expect(a_request(:get, download_url)).to have_been_made
+        end
+
+        it 'keeps a single entry' do
+          outcome
+          expect(reloaded.count).to eq(1)
+        end
+      end
+    end
+
     context 'with the album already downloaded' do
       let(:archive) { zip_bytes('01 Track.flac' => 'audio') }
 

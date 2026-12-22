@@ -96,7 +96,7 @@ RSpec.describe BandcampDlRb::CompletionsGenerator do
     end
 
     it 'leaves flags without an argument bare and completes paths and enums', :aggregate_failures do
-      expect(script).to include("'--force[Re-download even if album already exists]' \\")
+      expect(script).to include("'--force[Re-download even if the album was downloaded before]' \\")
       expect(script).to include('{-l,--library}[Plex library root path (required)]:file:_files')
       expect(script).to include(':FORMAT:(${(j: :)format_values})')
     end

@@ -6,12 +6,12 @@ complete -c bandcamp_dl_rb -s c -l cookie-file -d 'Path to cookies.txt file, or 
 complete -c bandcamp_dl_rb -s H -l include-hidden -d 'Also download hidden items'
 complete -c bandcamp_dl_rb -l since -d 'Only download items purchased on or after this date (YYYY-MM-DD)' -r
 complete -c bandcamp_dl_rb -l until -d 'Only download items purchased before this date (YYYY-MM-DD)' -r
-complete -c bandcamp_dl_rb -l force -d 'Re-download even if album already exists'
+complete -c bandcamp_dl_rb -l force -d 'Re-download even if the album was downloaded before'
 complete -c bandcamp_dl_rb -l no-unzip -d 'Save album downloads as ZIPs without extracting track files'
 complete -c bandcamp_dl_rb -l entry-encoding -d 'Source encoding for non-UTF-8 zip entry names (default: auto-detect)' -r
 complete -c bandcamp_dl_rb -l temp-dir -d 'Directory for temporary download files (default: a cache dir on disk). Override to place working files on a specific filesystem' -r -F
-complete -c bandcamp_dl_rb -l state-file -d 'Path for the sync state file (default: <library>/.bandcamp-sync.json)' -r -F
-complete -c bandcamp_dl_rb -l no-state-file -d 'Do not write a sync state file'
+complete -c bandcamp_dl_rb -l state-file -d 'Path for the state file recording downloaded albums (default: <library>/.bandcamp-sync.json)' -r -F
+complete -c bandcamp_dl_rb -l no-state-file -d 'Do not read or write a state file; skip only albums found in the library'
 complete -c bandcamp_dl_rb -l dry-run -d 'Show what would be downloaded without downloading'
 complete -c bandcamp_dl_rb -l url -d 'Download a specific album/track by Bandcamp URL (repeatable, requires username)' -r
 complete -c bandcamp_dl_rb -s j -l jobs -d 'Download up to N albums in parallel (1-16, default: 1)' -r

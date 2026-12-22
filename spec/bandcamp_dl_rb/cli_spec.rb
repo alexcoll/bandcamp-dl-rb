@@ -172,6 +172,14 @@ RSpec.describe BandcampDlRb::CLI do
       it { is_expected.to include(state_file: nil) }
     end
 
+    context 'with the help text' do
+      let(:args) { [] }
+
+      it 'says the state file records downloaded albums' do
+        expect(options[:parser].to_s).to include('recording downloaded albums')
+      end
+    end
+
     context 'with --items' do
       let(:args) { ['--library', '/x', '--items', 'a100,t200', 'myuser'] }
 
@@ -631,11 +639,11 @@ RSpec.describe BandcampDlRb::CLI do
         expect(run_cli(['--library', dest, '--url', album_url, '-u', 'testuser'])[:exit_code]).to eq(0)
       end
 
-      it 'records the synced item ids' do
+      it 'writes a version 2 state file' do
         recording_downloader
         run_cli(['--library', dest, '--url', album_url, '-u', 'testuser'])
         state = JSON.parse(File.read(File.join(dest, '.bandcamp-sync.json')))
-        expect(state['item_ids']).to eq(['p403398974'])
+        expect(state).to include('version' => 2, 'username' => 'testuser')
       end
 
       context 'when the album is not in the collection' do
@@ -790,11 +798,109 @@ RSpec.describe BandcampDlRb::CLI do
         expect(run_cli(['--library', dest, 'testuser'])[:output]).to include('Downloaded:  3')
       end
 
-      it 'records the synced item ids' do
+      it 'writes a version 2 state file' do
         recording_downloader
         run_cli(['--library', dest, 'testuser'])
         state = JSON.parse(File.read(File.join(dest, '.bandcamp-sync.json')))
-        expect(state['item_ids']).to contain_exactly('a100', 'a200', 't300')
+        expect(state).to include('version' => 2, 'username' => 'testuser')
+      end
+
+      it 'passes the loaded state to each download' do
+        run_cli(['--library', dest, 'testuser'])
+        expect(BandcampDlRb::Downloader).to have_received(:download_album)
+          .with(anything, anything, anything, anything, hash_including(state: an_instance_of(BandcampDlRb::StateFile)))
+          .exactly(3).times
+      end
+
+      context 'with records from an earlier run' do
+        let(:state_path) { File.join(dest, '.bandcamp-sync.json') }
+
+        before do
+          File.write(state_path, JSON.generate('version' => 2, 'downloaded' => { 'zz999' => { 'format' => 'flac' } }))
+          run_cli(['--library', dest, '--items', 'a100', 'testuser'])
+        end
+
+        it 'keeps them' do
+          expect(JSON.parse(File.read(state_path))['downloaded']).to have_key('zz999')
+        end
+      end
+
+      context 'with a corrupt state file' do
+        let(:result) { run_cli(['--library', dest, 'testuser']) }
+
+        before { File.write(File.join(dest, '.bandcamp-sync.json'), '{oops') }
+
+        it 'exits with 1' do
+          expect(result[:exit_code]).to eq(1)
+        end
+
+        it 'names the file' do
+          expect(result[:output]).to include('.bandcamp-sync.json')
+        end
+
+        it 'downloads nothing' do
+          result
+          expect(BandcampDlRb::Downloader).not_to have_received(:download_album)
+        end
+
+        it 'stops before reading the collection' do
+          result
+          expect(a_request(:get, profile_url)).not_to have_been_made
+        end
+      end
+
+      context 'with a state file path that cannot be written' do
+        let(:result) do
+          run_cli(['--library', dest, '--state-file', File.join(dest, 'blocker', 'state.json'), 'testuser'])
+        end
+
+        before { File.write(File.join(dest, 'blocker'), '') }
+
+        it 'exits with 1' do
+          expect(result[:exit_code]).to eq(1)
+        end
+
+        it 'downloads nothing' do
+          result
+          expect(BandcampDlRb::Downloader).not_to have_received(:download_album)
+        end
+      end
+
+      context 'when authentication fails with an existing state file' do
+        let(:state_path) { File.join(dest, '.bandcamp-sync.json') }
+        let(:legacy) { '{"last_sync":"2024-01-01T00:00:00Z","item_ids":["a1"]}' }
+
+        before do
+          File.write(state_path, legacy)
+          allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil)
+          run_cli(['--library', dest, 'testuser'])
+        end
+
+        it 'leaves the state file as it was' do
+          expect(File.read(state_path)).to eq(legacy)
+        end
+      end
+
+      context 'when the state file cannot be saved at the end of the run' do
+        let(:result) { run_cli(['--library', dest, 'testuser']) }
+
+        before do
+          allow(BandcampDlRb::StateFile).to receive(:load).and_wrap_original do |original, *args|
+            original.call(*args).tap do |state|
+              allow(state).to receive(:save).and_call_original
+              allow(state).to receive(:save).with(hash_including(touch_sync: true))
+                                            .and_raise(BandcampDlRb::StateFile::Error, 'disk full')
+            end
+          end
+        end
+
+        it 'warns instead of failing the run' do
+          expect(result[:output]).to include('WARNING: disk full')
+        end
+
+        it 'still exits with 0' do
+          expect(result[:exit_code]).to eq(0)
+        end
       end
 
       context 'with --state-file' do
@@ -813,8 +919,8 @@ RSpec.describe BandcampDlRb::CLI do
           expect(File.directory?(File.dirname(custom))).to be(true)
         end
 
-        it 'records the synced item ids there' do
-          expect(JSON.parse(File.read(custom))['item_ids']).to contain_exactly('a100', 'a200', 't300')
+        it 'writes a version 2 file there' do
+          expect(JSON.parse(File.read(custom))['version']).to eq(2)
         end
 
         it 'leaves the default location alone' do
@@ -833,6 +939,11 @@ RSpec.describe BandcampDlRb::CLI do
 
         it 'still downloads everything' do
           expect(downloaded.size).to eq(3)
+        end
+
+        it 'passes no state to the downloads' do
+          expect(BandcampDlRb::Downloader).to have_received(:download_album)
+            .with(anything, anything, anything, anything, hash_including(state: nil)).exactly(3).times
         end
       end
 
@@ -902,6 +1013,36 @@ RSpec.describe BandcampDlRb::CLI do
         recording_downloader
         run_cli(['--library', dest, '--dry-run', '--items', 'a100', 'testuser'])
         expect(BandcampDlRb::Downloader).not_to have_received(:download_album)
+      end
+
+      it 'creates no state file' do
+        run_cli(['--library', dest, '--dry-run', '--items', 'a100', 'testuser'])
+        expect(File.exist?(File.join(dest, '.bandcamp-sync.json'))).to be(false)
+      end
+
+      context 'with an album already recorded' do
+        let(:state_path) { File.join(dest, '.bandcamp-sync.json') }
+        let(:state_json) { JSON.generate('version' => 2, 'downloaded' => { 'a200' => { 'format' => 'flac' } }) }
+        let(:output) { run_cli(['--library', dest, '--dry-run', '--items', 'a100,a200', 'testuser'])[:output] }
+
+        before { File.write(state_path, state_json) }
+
+        it 'counts it as already downloaded' do
+          expect(output).to include('1 already downloaded')
+        end
+
+        it 'leaves it out of the list' do
+          expect(output).not_to include('[a200]')
+        end
+
+        it 'counts only the listed items in the total' do
+          expect(output).to include('Total: 1 items')
+        end
+
+        it 'leaves the state file unchanged' do
+          output
+          expect(File.read(state_path)).to eq(state_json)
+        end
       end
     end
 
@@ -1015,6 +1156,32 @@ RSpec.describe BandcampDlRb::CLI do
       it 'counts the unknown sizes in the total' do
         printed
         expect(BandcampDlRb).to have_received(:log).with(/Total: 2 items, 1\.1 MB \(\+1 unknown\)/)
+      end
+    end
+
+    context 'with a library that already holds one album' do
+      subject(:printed) { cli.send(:print_dry_run, client, items, 'flac', nil, library: dest) }
+
+      before do
+        FileUtils.mkdir_p(File.join(dest, 'Radiohead', 'Kid A'))
+        FileUtils.touch(File.join(dest, 'Radiohead', 'Kid A', '01.flac'))
+        allow(cli).to receive(:download_size_for).and_return(800_000) # rubocop:disable RSpec/SubjectStub -- the dry-run table is the subject here, not the probe
+        allow(BandcampDlRb).to receive(:log)
+      end
+
+      it 'leaves it out of the list' do
+        printed
+        expect(BandcampDlRb).not_to have_received(:log).with(/\[a1\]/)
+      end
+
+      it 'counts it as already in the library' do
+        printed
+        expect(BandcampDlRb).to have_received(:log).with('  1 already in the library')
+      end
+
+      it 'counts only the remaining item in the total' do
+        printed
+        expect(BandcampDlRb).to have_received(:log).with(/Total: 1 items/)
       end
     end
 
