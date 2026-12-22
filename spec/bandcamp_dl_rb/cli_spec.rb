@@ -879,6 +879,37 @@ RSpec.describe BandcampDlRb::CLI do
       end
     end
 
+    context 'when the profile page has an unexpected shape' do
+      let(:collection_page) do
+        pagedata_page(collection_blob(collection_items).tap { |page| page.delete('fan_data') })
+      end
+      let(:album_url) { 'https://radiohead.bandcamp.com/album/in-rainbows' }
+
+      before do
+        stub_request(:get, album_url)
+          .to_return(body: tralbum_page(artist: 'Radiohead', title: 'In Rainbows', id: 1))
+      end
+
+      {
+        'no mode flags' => [],
+        '--items' => ['--items', 'a100'],
+        '--filter' => ['--filter', 'radiohead'],
+        '--url' => ['--url', 'https://radiohead.bandcamp.com/album/in-rainbows']
+      }.each do |mode, flags|
+        context "with #{mode}" do
+          subject(:result) { run_cli(['--library', dest, *flags, 'testuser']) }
+
+          it 'exits with 1' do
+            expect(result[:exit_code]).to eq(1)
+          end
+
+          it 'says the collection data could not be read' do
+            expect(result[:output]).to include("Could not read collection data for 'testuser'")
+          end
+        end
+      end
+    end
+
     context 'with --dry-run' do
       let(:downloads_page) do
         pagedata_page(

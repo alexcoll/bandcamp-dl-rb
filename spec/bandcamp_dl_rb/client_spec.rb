@@ -258,6 +258,101 @@ RSpec.describe BandcampDlRb::Client do
       it { is_expected.to eq({}) }
     end
 
+    context 'when the page has an unexpected shape' do
+      let(:message) do
+        "Could not read collection data for 'testuser'; " \
+          "the profile may be private or Bandcamp's page format may have changed"
+      end
+
+      {
+        'no fan_data' => ->(page) { page.delete('fan_data') },
+        'a fan_data that is not an object' => ->(page) { page['fan_data'] = 'private' },
+        'no fan_id' => ->(page) { page['fan_data'].delete('fan_id') },
+        'no item_cache' => ->(page) { page.delete('item_cache') },
+        'an item_cache that is not an object' => ->(page) { page['item_cache'] = [] },
+        'no cached collection' => ->(page) { page['item_cache'].delete('collection') },
+        'a cached collection that is a list' => ->(page) { page['item_cache']['collection'] = [] },
+        'no collection_data' => ->(page) { page.delete('collection_data') },
+        'a collection_data that is not an object' => ->(page) { page['collection_data'] = 'private' }
+      }.each do |shape, damage|
+        context "with #{shape}" do
+          let(:blob) { collection_blob(albums, last_token: 'tok-0').tap { |page| damage.call(page) } }
+
+          it { is_expected.to eq({}) }
+
+          it 'explains why' do
+            expect { items }.to output(a_string_including(message)).to_stderr
+          end
+
+          it 'does not page through the collection' do
+            items
+            expect(a_request(:post, BandcampDlRb::COLLECTION_ITEMS_URL)).not_to have_been_made
+          end
+        end
+      end
+
+      context 'with a blob that is not an object' do
+        let(:blob) { ['unexpected'] }
+
+        it { is_expected.to eq({}) }
+
+        it 'explains why' do
+          expect { items }.to output(a_string_including(message)).to_stderr
+        end
+      end
+    end
+
+    context 'when the collection is empty' do
+      let(:albums) { [] }
+
+      it 'does not report an unreadable page' do
+        expect { items }.not_to output(/Could not read collection data/).to_stderr
+      end
+    end
+
+    context 'when the cached collection holds an entry that is not an object' do
+      let(:blob) do
+        collection_blob(albums).tap { |page| page['item_cache']['collection']['junk'] = 'private' }
+      end
+
+      it 'keeps the real items' do
+        expect(items.keys).to eq(['a100'])
+      end
+    end
+
+    context 'when redownload_urls is not an object' do
+      let(:blob) do
+        collection_blob(albums).tap { |page| page['collection_data']['redownload_urls'] = [] }
+      end
+
+      it 'drops the items it cannot link' do
+        expect(items).to eq({})
+      end
+    end
+
+    context 'when hidden items are requested but the hidden cache is not an object' do
+      let(:blob) { collection_blob(albums).tap { |page| page['item_cache']['hidden'] = [] } }
+      let(:options) { { include_hidden: true } }
+
+      it 'keeps the visible items' do
+        expect(items.keys).to eq(['a100'])
+      end
+    end
+
+    context 'when hidden items are requested from a page without any' do
+      let(:blob) do
+        collection_blob(albums).tap do |page|
+          page['item_cache'].delete('hidden')
+          page.delete('hidden_data')
+        end
+      end
+      let(:options) { { include_hidden: true } }
+
+      it 'keeps the visible items' do
+        expect(items.keys).to eq(['a100'])
+      end
+    end
+
     context 'when hidden items are requested' do
       let(:hidden) { [sale_item(id: 300, artist: 'Hidden Artist', title: 'Hidden Album')] }
       let(:blob) { collection_blob(albums, hidden: hidden) }
