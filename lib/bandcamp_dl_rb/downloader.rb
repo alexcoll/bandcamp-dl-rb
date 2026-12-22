@@ -166,9 +166,8 @@ module BandcampDlRb
     def self.download_album(client, item, dest_dir, format, force: false, unzip: true, encoding: nil,
                             temp_dir: nil, tmp_dir: nil, temp_directory: nil, scratch_dir: nil)
       # rubocop:enable Metrics/ParameterLists
-      album_dir = album_dir_for(item, dest_dir)
+      album_dir = AlbumClaim.acquire(item, album_dir_for(item, dest_dir), force: force)
       label = album_label(album_dir)
-      FileUtils.mkdir_p(album_dir)
 
       if album_exists?(album_dir) && !force
         BandcampDlRb.log "  Skipping: #{label} (already exists)"
@@ -186,8 +185,7 @@ module BandcampDlRb
         return :unavailable
       end
 
-      save_cover(client, dl, album_dir)
-      save_album_info(pagedata, album_dir)
+      save_sidecars(client, item, dl, pagedata, album_dir)
 
       tmp_dir = temp_dir_for(item, temp_dir: temp_dir, tmp_dir: tmp_dir,
                                    temp_directory: temp_directory, scratch_dir: scratch_dir)
@@ -196,6 +194,16 @@ module BandcampDlRb
 
       placed = place_download(tmp_file, album_dir, unzip: unzip, encoding: encoding)
       placed ? :downloaded : :failed
+    ensure
+      AlbumClaim.release
+    end
+
+    # The item marker goes first, so nothing lands in a folder that does not say
+    # whose it is.
+    def self.save_sidecars(client, item, download_info, pagedata, album_dir)
+      AlbumClaim.mark(album_dir, item)
+      save_cover(client, download_info, album_dir)
+      save_album_info(pagedata, album_dir)
     end
 
     def self.save_cover(client, download_info, album_dir)

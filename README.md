@@ -355,6 +355,26 @@ tracklist. If the CDN fetch fails, cover art is extracted from the album zip
 as a fallback. Existing albums are skipped by default; `--force` re-downloads
 and refreshes the sidecar.
 
+### Releases with the same name
+
+Different releases can share an artist and title: a title track and its album,
+a remaster, or artists whose names differ only in characters a folder name
+can't hold (`AC/DC` and `AC-DC`). Each download records its release in a hidden
+`.bandcamp-item.json` in the album folder, and a different release that would
+land there gets its own folder, named after its Bandcamp ID (for example
+`Kid A [t123456]`). The same release bought twice is stored once.
+
+Folders downloaded before version 1.6.8 have no such file, and nothing says
+which release they hold, so one with audio in it still counts as downloaded for
+every release that maps to it. To download a release hidden behind such a
+folder, record what the folder holds: create `.bandcamp-item.json` in it with
+that item's type and ID, as `--dry-run` prints them in brackets (`[a123456]`
+is type `a`, ID `123456`):
+
+```json
+{"sale_item_type": "a", "sale_item_id": 123456}
+```
+
 ---
 
 ## Examples
