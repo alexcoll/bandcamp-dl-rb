@@ -434,8 +434,8 @@ unavailable, not failed.
 
 A download reported as failed does not stop the run: the remaining items are
 processed, the state file is written and the summary is printed before exiting
-`1`. An unexpected error, such as a full disk, still stops a serial run
-(`--jobs 1`, the default) immediately.
+`1`. A full disk, an exhausted quota or a read-only filesystem is the one
+exception: the run stops there, as described under Downloading in parallel.
 
 ---
 

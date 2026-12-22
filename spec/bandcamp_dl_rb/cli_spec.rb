@@ -905,14 +905,16 @@ RSpec.describe BandcampDlRb::CLI do
         expect(output).to include('Downloaded:  2', 'Failed:      1')
       end
 
+      it 'exits with 1' do
+        expect(run_cli(['--library', dest, '--jobs', '1', 'testuser'])[:exit_code]).to eq(1)
+      end
+
       it 'still writes the state file' do
         output
         expect(File.exist?(File.join(dest, '.bandcamp-sync.json'))).to be(true)
       end
     end
 
-    # A full disk, an exhausted quota or a read-only filesystem would fail every
-    # later item too, after downloading it for nothing.
     context 'when a download raises a run-fatal error' do
       let(:attempted) { Queue.new }
       let(:state_file) { File.join(dest, '.bandcamp-sync.json') }
@@ -939,6 +941,27 @@ RSpec.describe BandcampDlRb::CLI do
       it 'still prints the summary' do
         failing_downloads(Errno::ENOSPC)
         expect(output).to include('--- Summary ---', 'Failed:      1')
+      end
+
+      it 'exits with 1' do
+        failing_downloads(Errno::ENOSPC)
+        expect(run_cli(['--library', dest, 'testuser'])[:exit_code]).to eq(1)
+      end
+
+      def raise_caused_by_full_disk
+        raise Errno::ENOSPC
+      rescue Errno::ENOSPC
+        raise IOError, 'write failed'
+      end
+
+      it 'stops on an error caused by a full disk' do
+        seen = attempted
+        allow(BandcampDlRb::Downloader).to receive(:download_album) do |_client, item, *_args, **_kwargs|
+          seen << item_key(item)
+          raise_caused_by_full_disk
+        end
+        run_cli(['--library', dest, 'testuser'])
+        expect(attempted.size).to eq(1)
       end
 
       it 'says why it stopped and how many items were left' do

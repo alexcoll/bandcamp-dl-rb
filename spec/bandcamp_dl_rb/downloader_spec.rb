@@ -1630,4 +1630,67 @@ RSpec.describe BandcampDlRb::Downloader do
       end
     end
   end
+
+  describe '.fatal_error?' do
+    [Errno::ENOSPC, Errno::EDQUOT, Errno::EROFS].each do |klass|
+      it "is true for #{klass}" do
+        expect(described_class.fatal_error?(klass.new)).to be(true)
+      end
+    end
+
+    it 'is false for an unrelated error' do
+      expect(described_class.fatal_error?(Errno::EACCES.new)).to be(false)
+    end
+
+    it 'is true for an error caused by a full disk' do
+      expect(described_class.fatal_error?(error_caused_by_full_disk)).to be(true)
+    end
+
+    def error_caused_by_full_disk
+      raise Errno::ENOSPC
+    rescue Errno::ENOSPC
+      begin
+        raise IOError, 'write failed'
+      rescue IOError => e
+        e
+      end
+    end
+  end
+
+  describe 'a full disk while writing' do
+    include_context 'with a temporary directory'
+
+    let(:zip_path) { File.join(dest, 'album.zip') }
+
+    it 'is raised, not swallowed, by extract_zip' do
+      Zip::File.open(zip_path, create: true) { |zip| zip.get_output_stream('01 Track.flac') { |f| f.write('audio') } }
+      allow_any_instance_of(Zip::Entry).to receive(:extract).and_raise(Errno::ENOSPC) # rubocop:disable RSpec/AnyInstance
+      expect { described_class.extract_zip(zip_path, dest) }.to raise_error(Errno::ENOSPC)
+    end
+
+    it 'is still swallowed by extract_zip for other errors' do
+      Zip::File.open(zip_path, create: true) { |zip| zip.get_output_stream('01 Track.flac') { |f| f.write('audio') } }
+      allow_any_instance_of(Zip::Entry).to receive(:extract).and_raise(Errno::EACCES) # rubocop:disable RSpec/AnyInstance
+      expect(described_class.extract_zip(zip_path, dest)).to be(false)
+    end
+
+    it 'is raised, not swallowed, by save_album_info' do
+      allow(File).to receive(:write).and_raise(Errno::ENOSPC)
+      pagedata = { 'album_release_date' => '1 Oct 2000', 'download_items' => [{ 'trackinfo' => [{ 'title' => 'T' }] }] }
+      expect { described_class.save_album_info(pagedata, dest) }.to raise_error(Errno::ENOSPC)
+    end
+
+    it 'is raised, not swallowed, by save_cover' do
+      stub_request(:get, 'https://f4.bcbits.com/img/a12345_10.jpg').to_return(body: 'coverdata')
+      allow(described_class).to receive(:download_file).and_raise(Errno::ENOSPC)
+      expect { described_class.save_cover(client, { art_id: 12_345 }, dest) }.to raise_error(Errno::ENOSPC)
+    end
+
+    it 'is raised, not swallowed, by stream_download' do
+      stub_request(:get, 'https://bcbits.com/file.flac').to_return(body: 'audio')
+      allow(described_class).to receive(:write_stream).and_raise(Errno::ENOSPC)
+      expect { described_class.stream_download(client, 'https://bcbits.com/file.flac', File.join(dest, 'out')) }
+        .to raise_error(Errno::ENOSPC)
+    end
+  end
 end

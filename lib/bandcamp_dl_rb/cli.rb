@@ -3,9 +3,6 @@
 module BandcampDlRb
   class CLI
     MAX_JOBS = 16
-    # Download errors that every later item would hit too, so the run stops on
-    # them instead of fetching each one only to fail.
-    FATAL_DOWNLOAD_ERRORS = [Errno::ENOSPC, Errno::EDQUOT, Errno::EROFS].freeze
 
     def self.default_options
       {
@@ -317,8 +314,6 @@ module BandcampDlRb
       end
 
       download_items(client, items, options)
-      # A run cut short is not a sync, and writing to a full disk would raise
-      # before the summary could print.
       write_state_file(items, options) unless @fatal_error
       print_summary(stats, items, options)
       stats[:failed].positive? ? 1 : 0
@@ -484,7 +479,6 @@ module BandcampDlRb
     def download_worker(client, queue, options, stats_mutex)
       Thread.new do
         loop do
-          # Downloads already in flight finish; no worker starts another.
           break if @fatal_error
 
           result = download_one(client, queue.pop(true), options)
@@ -495,8 +489,6 @@ module BandcampDlRb
       end
     end
 
-    # Downloads one item and returns its stats key, so that an exception costs
-    # only that item. Both the serial and the parallel loop go through here.
     def download_one(client, item, options)
       Downloader.download_album(
         client, item, options[:library], options[:format],
@@ -504,7 +496,7 @@ module BandcampDlRb
         temp_dir: options[:temp_dir]
       )
     rescue StandardError => e
-      @fatal_error = e if FATAL_DOWNLOAD_ERRORS.include?(e.class)
+      @fatal_error = e if Downloader.fatal_error?(e)
       BandcampDlRb.log "  Error downloading #{item_label(item)}: #{e.message}"
       :failed
     end
