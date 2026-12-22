@@ -462,7 +462,7 @@ RSpec.describe BandcampDlRb::Downloader do
         expect(File).not_to exist(File.join(album_dir, 'Kid A.zip'))
       end
 
-      context 'when the old zip is unreadable and no audio is extracted' do
+      context 'when the kept zip is unreadable and the archive holds no audio' do
         let(:archive) { zip_bytes('01 Track.opus' => 'new') }
 
         it 'keeps the zip' do

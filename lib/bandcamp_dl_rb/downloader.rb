@@ -396,8 +396,6 @@ module BandcampDlRb
       Progress.current.start(label, total: size_bytes(download))
     end
 
-    # Returns false when the download could not be unpacked as requested, even
-    # though the archive itself is kept, so the run does not report success.
     def self.place_download(tmp_file, album_dir, unzip: true, encoding: nil, force: false)
       unless zip_file?(tmp_file)
         FileUtils.cp(tmp_file, album_dir)
@@ -443,8 +441,6 @@ module BandcampDlRb
       false
     end
 
-    # Staged so a failed extraction leaves the album as it was. Extraction still
-    # refuses to overwrite, so duplicate entry names fail instead of clobbering.
     def self.refresh_from_zip(tmp_file, album_dir, encoding)
       written = Dir.mktmpdir('.refresh-', album_dir) do |staging|
         extract_entries(tmp_file, album_dir, staging, encoding)
