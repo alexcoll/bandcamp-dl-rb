@@ -13,8 +13,6 @@ module BandcampDlRb
       progress ||= Progress::Null.new
       max_retries.times do |attempt|
         progress.reset
-        # Redirects are followed within the attempt, and every attempt starts
-        # over from +url+: a redirect target is often a short-lived signed link.
         result = follow_redirects(url, MAX_REDIRECTS) do |hop|
           stream_download(client, hop, dest_path, progress: progress)
         end

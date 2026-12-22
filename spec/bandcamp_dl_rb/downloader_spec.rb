@@ -925,7 +925,6 @@ RSpec.describe BandcampDlRb::Downloader do
       end
     end
 
-    # Cover art only gets two attempts, so a redirect must not be one of them.
     context 'when the cover redirects and then fails once' do
       let(:download_info) { { art_id: 12_345 } }
 
@@ -1477,8 +1476,6 @@ RSpec.describe BandcampDlRb::Downloader do
       end
     end
 
-    # A redirect target is often a short-lived signed CDN link, so a retry has
-    # to ask the original URL for a fresh one.
     context 'when a redirected download fails' do
       before do
         stub_request(:get, url)
@@ -1505,8 +1502,6 @@ RSpec.describe BandcampDlRb::Downloader do
       end
     end
 
-    # There is no resume: a retry asks for the whole body again, so whatever an
-    # interrupted attempt left on disk has to be overwritten, not appended to.
     context 'when a redirected transfer drops partway through' do
       subject(:result) { described_class.download_file(client, url, out, progress: handle) }
 
