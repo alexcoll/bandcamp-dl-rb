@@ -80,7 +80,7 @@ module BandcampDlRb
 
     def valid_options?(options)
       username_resolved?(options) && valid_jobs?(options) && valid_page_size?(options) &&
-        valid_progress_interval?(options) && valid_mode?(options)
+        valid_progress_interval?(options) && valid_url_dates?(options) && valid_mode?(options)
     end
 
     def username_resolved?(options)
@@ -111,6 +111,14 @@ module BandcampDlRb
     def usage_error(message, options)
       @err.puts "ERROR: #{message}"
       @err.puts(options[:parser])
+    end
+
+    def valid_url_dates?(options)
+      return true if options[:urls].empty?
+      return true unless options[:since] || options[:until_date]
+
+      usage_error('--since/--until cannot be combined with --url.', options)
+      false
     end
 
     def valid_mode?(options)
@@ -217,12 +225,18 @@ module BandcampDlRb
       items = client.filter_by_ids(all_items, options[:items])
       if items.empty?
         BandcampDlRb.log "\nNo matching items found for: #{options[:items]}"
-        BandcampDlRb.log "Available item IDs: #{all_items.keys.join(', ')}"
+        BandcampDlRb.log "#{available_ids_label(options)}: #{all_items.keys.join(', ')}"
         return nil
       end
 
       BandcampDlRb.log "Matched #{items.length} item(s) from collection."
       items
+    end
+
+    def available_ids_label(options)
+      return 'Available item IDs' unless options[:since] || options[:until_date]
+
+      'Available item IDs (purchased within the --since/--until range)'
     end
 
     def filter_collection_by_regex(client, options)
@@ -253,7 +267,9 @@ module BandcampDlRb
       BandcampDlRb.log "Fetching collection for #{options[:username]}..."
       all_items = client.get_collection(
         options[:username],
-        include_hidden: options[:include_hidden]
+        include_hidden: options[:include_hidden],
+        since: options[:since],
+        until_date: options[:until_date]
       )
       if all_items.empty?
         BandcampDlRb.log "\nNo items found in collection. Check your username and ensure you're logged in."

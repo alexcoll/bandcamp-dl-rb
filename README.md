@@ -240,6 +240,10 @@ Downloads your Bandcamp purchases and organizes them into a music library.
 | `-v, --verbose`              | Verbose output                                                   |
 | `-h, --help`                 | Show help                                                        |
 
+`--since` and `--until` apply to a full sync and also narrow `--items` and
+`--filter`. They cannot be combined with `--url`, which names a specific
+purchase.
+
 ### Supported formats
 
 `flac`, `mp3-320`, `mp3-v0`, `wav`, `aiff-lossless`, `aac-hi`, `alac`,
