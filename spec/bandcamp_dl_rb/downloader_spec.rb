@@ -870,6 +870,14 @@ RSpec.describe BandcampDlRb::Downloader do
         expect { written }.not_to raise_error
       end
     end
+
+    context 'when the disk is full' do
+      before { allow(File).to receive(:write).and_raise(Errno::ENOSPC) }
+
+      it 'raises instead of logging the error' do
+        expect { written }.to raise_error(Errno::ENOSPC)
+      end
+    end
   end
 
   describe '.save_cover' do
@@ -939,6 +947,16 @@ RSpec.describe BandcampDlRb::Downloader do
 
       it 'swallows the error' do
         expect { saved }.not_to raise_error
+      end
+    end
+
+    context 'when the disk is full' do
+      let(:download_info) { { art_id: 12_345 } }
+
+      before { allow(described_class).to receive(:download_file).and_raise(Errno::ENOSPC) }
+
+      it 'raises instead of logging the error' do
+        expect { saved }.to raise_error(Errno::ENOSPC)
       end
     end
   end
@@ -1143,6 +1161,26 @@ RSpec.describe BandcampDlRb::Downloader do
         expect(File).not_to exist(File.join(dest, 'escaped.flac'))
       end
     end
+
+    context 'when the disk is full' do
+      before do
+        write_zip('01 Track.flac' => 'audio')
+        allow(Zip::File).to receive(:open).and_raise(Errno::ENOSPC)
+      end
+
+      it 'raises instead of reporting a failed extraction' do
+        expect { extracted }.to raise_error(Errno::ENOSPC)
+      end
+    end
+
+    context 'when the archive cannot be opened for another reason' do
+      before do
+        write_zip('01 Track.flac' => 'audio')
+        allow(Zip::File).to receive(:open).and_raise(Errno::EACCES)
+      end
+
+      it { is_expected.to be false }
+    end
   end
 
   describe '.entry_basename' do
@@ -1346,6 +1384,40 @@ RSpec.describe BandcampDlRb::Downloader do
     end
   end
 
+  describe '.fatal_error?' do
+    subject(:fatal) { described_class.fatal_error?(error) }
+
+    def error_caused_by_full_disk
+      raise Errno::ENOSPC
+    rescue Errno::ENOSPC
+      begin
+        raise IOError, 'write failed'
+      rescue IOError => e
+        e
+      end
+    end
+
+    [Errno::ENOSPC, Errno::EDQUOT, Errno::EROFS].each do |klass|
+      context "with #{klass}" do
+        let(:error) { klass.new }
+
+        it { is_expected.to be true }
+      end
+    end
+
+    context 'with an unrelated error' do
+      let(:error) { Errno::EACCES.new }
+
+      it { is_expected.to be false }
+    end
+
+    context 'with an error caused by a full disk' do
+      let(:error) { error_caused_by_full_disk }
+
+      it { is_expected.to be true }
+    end
+  end
+
   describe '.download_file' do
     subject(:result) { described_class.download_file(client, url, File.join(dest, 'out.flac'), max_retries: 3) }
 
@@ -1538,6 +1610,17 @@ RSpec.describe BandcampDlRb::Downloader do
 
       it { is_expected.to be_nil }
     end
+
+    context 'when the disk is full' do
+      before do
+        stub_request(:get, url).to_return(body: 'audio')
+        allow(described_class).to receive(:write_stream).and_raise(Errno::ENOSPC)
+      end
+
+      it 'raises instead of returning nil' do
+        expect { outcome }.to raise_error(Errno::ENOSPC)
+      end
+    end
   end
 
   describe '.download_size' do
@@ -1628,69 +1711,6 @@ RSpec.describe BandcampDlRb::Downloader do
       it 'gives up once the budget is spent' do
         expect(described_class.download_size(client, url, max_redirects: 2)).to be_nil
       end
-    end
-  end
-
-  describe '.fatal_error?' do
-    [Errno::ENOSPC, Errno::EDQUOT, Errno::EROFS].each do |klass|
-      it "is true for #{klass}" do
-        expect(described_class.fatal_error?(klass.new)).to be(true)
-      end
-    end
-
-    it 'is false for an unrelated error' do
-      expect(described_class.fatal_error?(Errno::EACCES.new)).to be(false)
-    end
-
-    it 'is true for an error caused by a full disk' do
-      expect(described_class.fatal_error?(error_caused_by_full_disk)).to be(true)
-    end
-
-    def error_caused_by_full_disk
-      raise Errno::ENOSPC
-    rescue Errno::ENOSPC
-      begin
-        raise IOError, 'write failed'
-      rescue IOError => e
-        e
-      end
-    end
-  end
-
-  describe 'a full disk while writing' do
-    include_context 'with a temporary directory'
-
-    let(:zip_path) { File.join(dest, 'album.zip') }
-
-    it 'is raised, not swallowed, by extract_zip' do
-      Zip::File.open(zip_path, create: true) { |zip| zip.get_output_stream('01 Track.flac') { |f| f.write('audio') } }
-      allow_any_instance_of(Zip::Entry).to receive(:extract).and_raise(Errno::ENOSPC) # rubocop:disable RSpec/AnyInstance
-      expect { described_class.extract_zip(zip_path, dest) }.to raise_error(Errno::ENOSPC)
-    end
-
-    it 'is still swallowed by extract_zip for other errors' do
-      Zip::File.open(zip_path, create: true) { |zip| zip.get_output_stream('01 Track.flac') { |f| f.write('audio') } }
-      allow_any_instance_of(Zip::Entry).to receive(:extract).and_raise(Errno::EACCES) # rubocop:disable RSpec/AnyInstance
-      expect(described_class.extract_zip(zip_path, dest)).to be(false)
-    end
-
-    it 'is raised, not swallowed, by save_album_info' do
-      allow(File).to receive(:write).and_raise(Errno::ENOSPC)
-      pagedata = { 'album_release_date' => '1 Oct 2000', 'download_items' => [{ 'trackinfo' => [{ 'title' => 'T' }] }] }
-      expect { described_class.save_album_info(pagedata, dest) }.to raise_error(Errno::ENOSPC)
-    end
-
-    it 'is raised, not swallowed, by save_cover' do
-      stub_request(:get, 'https://f4.bcbits.com/img/a12345_10.jpg').to_return(body: 'coverdata')
-      allow(described_class).to receive(:download_file).and_raise(Errno::ENOSPC)
-      expect { described_class.save_cover(client, { art_id: 12_345 }, dest) }.to raise_error(Errno::ENOSPC)
-    end
-
-    it 'is raised, not swallowed, by stream_download' do
-      stub_request(:get, 'https://bcbits.com/file.flac').to_return(body: 'audio')
-      allow(described_class).to receive(:write_stream).and_raise(Errno::ENOSPC)
-      expect { described_class.stream_download(client, 'https://bcbits.com/file.flac', File.join(dest, 'out')) }
-        .to raise_error(Errno::ENOSPC)
     end
   end
 end
