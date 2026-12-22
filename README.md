@@ -364,7 +364,7 @@ can't hold (`AC/DC` and `AC-DC`). Each download records its release in a hidden
 land there gets its own folder, named after its Bandcamp ID (for example
 `Kid A [t123456]`). The same release bought twice is stored once.
 
-Folders downloaded before version 1.5.2 have no such file, and nothing says
+Folders downloaded before version 1.6.8 have no such file, and nothing says
 which release they hold, so one with audio in it still counts as downloaded for
 every release that maps to it. To download a release hidden behind such a
 folder, record what the folder holds: create `.bandcamp-item.json` in it with

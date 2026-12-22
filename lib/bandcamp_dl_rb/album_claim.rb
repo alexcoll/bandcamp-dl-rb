@@ -18,12 +18,9 @@ module BandcampDlRb
 
     @mutex = Mutex.new
     @released = ConditionVariable.new
-    # Directories parallel workers are downloading into: thread => [dir, ids].
     @claims = {}
 
     class << self
-      # Returns the directory for +item+, creating it. When there is something
-      # to download it is reserved for the calling thread until #release.
       def acquire(item, base_dir, force: false)
         ids = identities(item)
         return base_dir.tap { FileUtils.mkdir_p(base_dir) } if ids.empty?
