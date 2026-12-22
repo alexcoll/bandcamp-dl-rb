@@ -203,7 +203,6 @@ module BandcampDlRb
 
         incorporate_paged_response(items, resp)
         pages += 1
-        # A finished walk clears the cursor, which tells it apart from a capped one.
         last_token = last_page?(resp, last_token) ? nil : resp['last_token']
       end
       warn_page_cap(fetcher) if last_token && pages >= MAX_PAGES

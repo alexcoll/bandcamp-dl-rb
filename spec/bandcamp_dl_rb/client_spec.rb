@@ -501,8 +501,6 @@ RSpec.describe BandcampDlRb::Client do
       let(:final_page) { max_pages + 5 }
       let(:warning) { /WARNING: .*collection items.*#{max_pages}-page limit.*incomplete/ }
 
-      # Each page holds one new item and advances the token, so none of the
-      # stalled-cursor exits can end the walk.
       def stub_pages(url, id_base)
         page = 0
         stub_request(:post, url).to_return do
