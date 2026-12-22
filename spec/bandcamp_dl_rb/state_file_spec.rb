@@ -96,7 +96,8 @@ RSpec.describe BandcampDlRb::StateFile do
     {
       'invalid JSON' => '{not json',
       'a top-level array' => '[]',
-      'a non-object downloaded' => '{"version":2,"downloaded":[]}'
+      'a non-object downloaded' => '{"version":2,"downloaded":[]}',
+      'a null downloaded' => '{"version":2,"downloaded":null}'
     }.each do |description, content|
       context "with #{description}" do
         before { File.write(path, content) }
@@ -104,6 +105,23 @@ RSpec.describe BandcampDlRb::StateFile do
         it 'raises an error naming the file' do
           expect { described_class.load(path) }.to raise_error(described_class::Error, /#{Regexp.escape(path)}/)
         end
+      end
+    end
+
+    context 'with a file written by a newer version' do
+      before { File.write(path, '{"version":3,"downloaded":{}}') }
+
+      it 'raises an error saying so' do
+        expect { described_class.load(path) }.to raise_error(described_class::Error, /newer version/)
+      end
+
+      it 'leaves the file as it was' do
+        begin
+          described_class.load(path)
+        rescue described_class::Error
+          nil
+        end
+        expect(File.read(path)).to eq('{"version":3,"downloaded":{}}')
       end
     end
 
@@ -204,6 +222,45 @@ RSpec.describe BandcampDlRb::StateFile do
       File.write(File.join(dest, 'blocker'), '')
       blocked = described_class.load(File.join(dest, 'blocker', 'state.json'))
       expect { blocked.save }.to raise_error(described_class::Error, /blocker/)
+    end
+
+    it 'syncs the temp file to disk before renaming it' do
+      allow(File).to receive(:open).and_wrap_original do |original, *args, &block|
+        original.call(*args) do |file|
+          allow(file).to receive(:fsync).and_call_original
+          block.call(file).tap { expect(file).to have_received(:fsync) }
+        end
+      end
+      state.save
+    end
+
+    context 'when the rename fails' do
+      before do
+        File.write(path, '{"version":2,"downloaded":{"a1":{}}}')
+        allow(File).to receive(:rename).and_raise(Errno::EACCES)
+      end
+
+      it 'raises an error naming the file' do
+        expect { state.save }.to raise_error(described_class::Error, /#{Regexp.escape(path)}/)
+      end
+
+      it 'keeps the earlier file' do
+        begin
+          state.save
+        rescue described_class::Error
+          nil
+        end
+        expect(stored['downloaded']).to eq('a1' => {})
+      end
+
+      it 'removes the temp file' do
+        begin
+          state.save
+        rescue described_class::Error
+          nil
+        end
+        expect(File.exist?("#{path}.tmp")).to be(false)
+      end
     end
   end
 end

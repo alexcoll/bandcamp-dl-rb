@@ -58,6 +58,7 @@ module BandcampDlRb
 
       identity = authenticate(options)
       return 1 unless identity
+      return 1 unless state_writable?(options)
 
       client = Client.new(identity, page_size: options[:page_size])
       items = acquire_items(client, options)
@@ -524,19 +525,28 @@ module BandcampDlRb
       options[:state_file] || File.join(options[:library], '.bandcamp-sync.json')
     end
 
-    # Saving straight after loading proves the path is writable before any
-    # download starts, rather than failing on the first finished album.
     def load_state(options)
       @state = nil
       return true if state_file_disabled?(options)
 
       @state = StateFile.load(state_file_path(options))
-      @state.save unless options[:dry_run]
       true
     rescue StateFile::Error => e
-      @err.puts "ERROR: #{e.message}"
-      @err.puts '  Fix or delete the file, or pass --no-state-file to skip it.'
+      report_state_error(e)
       false
+    end
+
+    def state_writable?(options)
+      @state&.save unless options[:dry_run]
+      true
+    rescue StateFile::Error => e
+      report_state_error(e)
+      false
+    end
+
+    def report_state_error(error)
+      @err.puts "ERROR: #{error.message}"
+      @err.puts '  Fix or delete the file, or pass --no-state-file to skip it.'
     end
 
     def save_state(options)

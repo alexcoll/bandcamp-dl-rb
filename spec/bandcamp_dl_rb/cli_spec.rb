@@ -866,6 +866,21 @@ RSpec.describe BandcampDlRb::CLI do
         end
       end
 
+      context 'when authentication fails with an existing state file' do
+        let(:state_path) { File.join(dest, '.bandcamp-sync.json') }
+        let(:legacy) { '{"last_sync":"2024-01-01T00:00:00Z","item_ids":["a1"]}' }
+
+        before do
+          File.write(state_path, legacy)
+          allow(BandcampDlRb::CookieExtractor).to receive(:get_identity_cookie).and_return(nil)
+          run_cli(['--library', dest, 'testuser'])
+        end
+
+        it 'leaves the state file as it was' do
+          expect(File.read(state_path)).to eq(legacy)
+        end
+      end
+
       context 'when the state file cannot be saved at the end of the run' do
         let(:result) { run_cli(['--library', dest, 'testuser']) }
 

@@ -168,23 +168,29 @@ module BandcampDlRb
       # rubocop:enable Metrics/ParameterLists
       album_dir = album_dir_for(item, dest_dir)
       label = album_label(album_dir)
-      return :skipped if !force && already_have?(item, album_dir, label, format, state)
+      return :skipped if !force && already_have?(item, album_dir, label, state)
 
       FileUtils.mkdir_p(album_dir)
       temp_opts = { temp_dir: temp_dir, tmp_dir: tmp_dir, temp_directory: temp_directory, scratch_dir: scratch_dir }
       result = fetch_album(client, item, album_dir, format, temp_opts, unzip: unzip, encoding: encoding)
-      state&.record(item, format) if result == :downloaded
+      record_download(state, item, format) if result == :downloaded
       result
     end
 
-    def self.already_have?(item, album_dir, label, format, state)
+    def self.record_download(state, item, format)
+      state&.record(item, format)
+    rescue StateFile::Error => e
+      BandcampDlRb.log "  WARNING: #{e.message}"
+    end
+
+    def self.already_have?(item, album_dir, label, state)
       if state&.downloaded?(StateFile.key_for(item))
         BandcampDlRb.log "  Skipping: #{label} (already downloaded)"
         return true
       end
       return false unless album_exists?(album_dir)
 
-      state&.record(item, format, save: false)
+      state&.record(item, nil, save: false)
       BandcampDlRb.log "  Skipping: #{label} (already exists)"
       true
     end

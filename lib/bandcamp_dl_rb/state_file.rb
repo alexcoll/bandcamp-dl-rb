@@ -26,6 +26,10 @@ module BandcampDlRb
       data = JSON.parse(File.read(path))
       raise Error, "State file #{path} is not a JSON object" unless data.is_a?(Hash)
 
+      if data['version'].to_i > VERSION
+        raise Error, "State file #{path} was written by a newer version (format #{data['version']})"
+      end
+
       legacy = !data.key?('version')
       data = data.except(*LEGACY_KEYS)
       data['downloaded'] = {} if legacy
@@ -78,12 +82,21 @@ module BandcampDlRb
 
     private
 
+    def write_synced(file, content)
+      File.open(file, 'w') do |f|
+        f.write(content)
+        f.flush
+        f.fsync
+      end
+    end
+
     def write
-      FileUtils.mkdir_p(File.dirname(path))
       tmp = "#{path}.tmp"
-      File.write(tmp, JSON.pretty_generate(@data.merge('version' => VERSION, 'downloaded' => @downloaded)))
+      FileUtils.mkdir_p(File.dirname(path))
+      write_synced(tmp, JSON.pretty_generate(@data.merge('version' => VERSION, 'downloaded' => @downloaded)))
       File.rename(tmp, path)
     rescue SystemCallError => e
+      FileUtils.rm_f(tmp)
       raise Error, "Cannot write state file #{path}: #{e.message}"
     end
   end

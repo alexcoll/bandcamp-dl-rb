@@ -461,11 +461,15 @@ RSpec.describe BandcampDlRb::Downloader do
           expect(state.downloaded?('a7')).to be(true)
         end
 
-        # A whole existing library goes through this path on the first run
-        # after upgrading; saving each one would rewrite the file N times.
         it 'leaves the save to the end of the run' do
           outcome
           expect(File).not_to exist(state_path)
+        end
+
+        it 'does not claim a format it did not download' do
+          outcome
+          state.save
+          expect(JSON.parse(File.read(state_path))['downloaded']['a7']['format']).to be_nil
         end
       end
 
@@ -475,6 +479,16 @@ RSpec.describe BandcampDlRb::Downloader do
         it 'records the album with its format' do
           outcome
           expect(JSON.parse(File.read(state_path))['downloaded']['a7']).to include('format' => 'flac')
+        end
+      end
+
+      context 'when the state file cannot be written after the download' do
+        before { allow(state).to receive(:record).and_raise(BandcampDlRb::StateFile::Error, 'disk full') }
+
+        it { is_expected.to eq(:downloaded) }
+
+        it 'warns instead of failing the album' do
+          expect { outcome }.to output(/WARNING: disk full/).to_stderr
         end
       end
 

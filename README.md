@@ -415,8 +415,9 @@ Each album is checked in this order:
 
 1. It's recorded in the state file → skipped.
 2. Its usual folder (`<library>/<Artist>/<Album>`) already has audio → skipped,
-   and recorded so later runs know about it. This is how a library downloaded
-   before the state file existed gets picked up.
+   and recorded (with no `format`, since the files may be any) so later runs
+   know about it. This is how a library downloaded before the state file
+   existed gets picked up.
 3. Otherwise it's downloaded, and recorded once the download succeeds. Failed
    and unavailable albums aren't recorded, so the next run tries them again.
 
@@ -428,7 +429,9 @@ file.
 
 If the file can't be read (for example, it isn't valid JSON) or can't be
 written, the run stops before downloading anything rather than ignore it and
-re-download every album you've moved. Fix or delete the file, or pass
+re-download every album you've moved. The same goes for a file written by a
+newer version of this tool. The writability check runs after logging in, so a
+failed login doesn't touch the file. Fix or delete the file, or pass
 `--no-state-file`.
 
 To keep the file out of your library — useful when the library is a scanned or
