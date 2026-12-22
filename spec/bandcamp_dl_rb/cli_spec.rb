@@ -866,6 +866,28 @@ RSpec.describe BandcampDlRb::CLI do
         end
       end
 
+      context 'when the state file cannot be saved at the end of the run' do
+        let(:result) { run_cli(['--library', dest, 'testuser']) }
+
+        before do
+          allow(BandcampDlRb::StateFile).to receive(:load).and_wrap_original do |original, *args|
+            original.call(*args).tap do |state|
+              allow(state).to receive(:save).and_call_original
+              allow(state).to receive(:save).with(hash_including(touch_sync: true))
+                                            .and_raise(BandcampDlRb::StateFile::Error, 'disk full')
+            end
+          end
+        end
+
+        it 'warns instead of failing the run' do
+          expect(result[:output]).to include('WARNING: disk full')
+        end
+
+        it 'still exits with 0' do
+          expect(result[:exit_code]).to eq(0)
+        end
+      end
+
       context 'with --state-file' do
         let(:custom) { File.join(dest, 'state', 'custom.json') }
 
