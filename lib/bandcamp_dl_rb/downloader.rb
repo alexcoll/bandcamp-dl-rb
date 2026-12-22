@@ -7,6 +7,11 @@ module BandcampDlRb
     COVER_EXTENSIONS = /\.(jpe?g|png)$/i
     COVER_CDN = 'https://f4.bcbits.com/img/a%s_10.jpg'
     WRITE_BUFFER_SIZE = 1024 * 1024
+    FATAL_ERRORS = [Errno::ENOSPC, Errno::EDQUOT, Errno::EROFS].freeze
+
+    def self.fatal_error?(error)
+      FATAL_ERRORS.any? { |klass| error.is_a?(klass) } || (!error.cause.nil? && fatal_error?(error.cause))
+    end
 
     def self.download_file(client, url, dest_path, max_retries: 3, progress: nil)
       progress ||= Progress::Null.new
@@ -39,6 +44,8 @@ module BandcampDlRb
       end
       outcome
     rescue StandardError => e
+      raise if fatal_error?(e)
+
       BandcampDlRb.log_verbose "    Download error: #{e.message}"
       nil
     end
@@ -210,6 +217,8 @@ module BandcampDlRb
       ok = download_file(client, url, dest, max_retries: 2)
       FileUtils.rm_f(dest) unless ok
     rescue StandardError => e
+      raise if fatal_error?(e)
+
       BandcampDlRb.log_verbose "    Cover download error: #{e.message}"
     end
 
@@ -222,6 +231,8 @@ module BandcampDlRb
       dest = File.join(album_dir, 'album.json')
       File.write(dest, JSON.pretty_generate(info))
     rescue StandardError => e
+      raise if fatal_error?(e)
+
       BandcampDlRb.log_verbose "    Album info error: #{e.message}"
     end
 
@@ -441,6 +452,8 @@ module BandcampDlRb
       BandcampDlRb.log "    Extracted to #{album_dir}"
       true
     rescue StandardError => e
+      raise if fatal_error?(e)
+
       BandcampDlRb.log "    Error extracting zip: #{e.message}"
       false
     end

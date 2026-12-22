@@ -314,7 +314,7 @@ module BandcampDlRb
       end
 
       download_items(client, items, options)
-      write_state_file(items, options)
+      write_state_file(items, options) unless @fatal_error
       print_summary(stats, items, options)
       stats[:failed].positive? ? 1 : 0
     end
@@ -451,21 +451,19 @@ module BandcampDlRb
 
     def download_items(client, items, options)
       @stats = { downloaded: 0, skipped: 0, failed: 0, unavailable: 0 }
+      @fatal_error = nil
       if (options[:jobs] || 1) > 1
         download_items_parallel(client, items, options)
       else
         download_items_serial(client, items, options)
       end
+      log_early_stop(items) if @fatal_error
     end
 
     def download_items_serial(client, items, options)
       items.each_value do |item|
-        result = Downloader.download_album(
-          client, item, options[:library], options[:format],
-          force: options[:force], unzip: options[:unzip], encoding: options[:entry_encoding],
-          temp_dir: options[:temp_dir]
-        )
-        @stats[result] += 1
+        @stats[download_one(client, item, options)] += 1
+        break if @fatal_error
       end
     end
 
@@ -481,20 +479,31 @@ module BandcampDlRb
     def download_worker(client, queue, options, stats_mutex)
       Thread.new do
         loop do
-          item = queue.pop(true)
-          result = Downloader.download_album(
-            client, item, options[:library], options[:format],
-            force: options[:force], unzip: options[:unzip], encoding: options[:entry_encoding],
-            temp_dir: options[:temp_dir]
-          )
+          break if @fatal_error
+
+          result = download_one(client, queue.pop(true), options)
           stats_mutex.synchronize { @stats[result] += 1 }
         rescue ThreadError
           break
-        rescue StandardError => e
-          BandcampDlRb.log "  Error downloading #{item_label(item)}: #{e.message}"
-          stats_mutex.synchronize { @stats[:failed] += 1 }
         end
       end
+    end
+
+    def download_one(client, item, options)
+      Downloader.download_album(
+        client, item, options[:library], options[:format],
+        force: options[:force], unzip: options[:unzip], encoding: options[:entry_encoding],
+        temp_dir: options[:temp_dir]
+      )
+    rescue StandardError => e
+      @fatal_error = e if Downloader.fatal_error?(e)
+      BandcampDlRb.log "  Error downloading #{item_label(item)}: #{e.message}"
+      :failed
+    end
+
+    def log_early_stop(items)
+      remaining = items.length - @stats.values.sum
+      BandcampDlRb.log "\nStopping the run: #{@fatal_error.message}. #{remaining} item(s) not attempted."
     end
 
     def item_label(item)

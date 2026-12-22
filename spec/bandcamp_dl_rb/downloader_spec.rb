@@ -870,6 +870,14 @@ RSpec.describe BandcampDlRb::Downloader do
         expect { written }.not_to raise_error
       end
     end
+
+    context 'when the disk is full' do
+      before { allow(File).to receive(:write).and_raise(Errno::ENOSPC) }
+
+      it 'raises instead of logging the error' do
+        expect { written }.to raise_error(Errno::ENOSPC)
+      end
+    end
   end
 
   describe '.save_cover' do
@@ -939,6 +947,16 @@ RSpec.describe BandcampDlRb::Downloader do
 
       it 'swallows the error' do
         expect { saved }.not_to raise_error
+      end
+    end
+
+    context 'when the disk is full' do
+      let(:download_info) { { art_id: 12_345 } }
+
+      before { allow(described_class).to receive(:download_file).and_raise(Errno::ENOSPC) }
+
+      it 'raises instead of logging the error' do
+        expect { saved }.to raise_error(Errno::ENOSPC)
       end
     end
   end
@@ -1143,6 +1161,26 @@ RSpec.describe BandcampDlRb::Downloader do
         expect(File).not_to exist(File.join(dest, 'escaped.flac'))
       end
     end
+
+    context 'when the disk is full' do
+      before do
+        write_zip('01 Track.flac' => 'audio')
+        allow(Zip::File).to receive(:open).and_raise(Errno::ENOSPC)
+      end
+
+      it 'raises instead of reporting a failed extraction' do
+        expect { extracted }.to raise_error(Errno::ENOSPC)
+      end
+    end
+
+    context 'when the archive cannot be opened for another reason' do
+      before do
+        write_zip('01 Track.flac' => 'audio')
+        allow(Zip::File).to receive(:open).and_raise(Errno::EACCES)
+      end
+
+      it { is_expected.to be false }
+    end
   end
 
   describe '.entry_basename' do
@@ -1346,6 +1384,40 @@ RSpec.describe BandcampDlRb::Downloader do
     end
   end
 
+  describe '.fatal_error?' do
+    subject(:fatal) { described_class.fatal_error?(error) }
+
+    def error_caused_by_full_disk
+      raise Errno::ENOSPC
+    rescue Errno::ENOSPC
+      begin
+        raise IOError, 'write failed'
+      rescue IOError => e
+        e
+      end
+    end
+
+    [Errno::ENOSPC, Errno::EDQUOT, Errno::EROFS].each do |klass|
+      context "with #{klass}" do
+        let(:error) { klass.new }
+
+        it { is_expected.to be true }
+      end
+    end
+
+    context 'with an unrelated error' do
+      let(:error) { Errno::EACCES.new }
+
+      it { is_expected.to be false }
+    end
+
+    context 'with an error caused by a full disk' do
+      let(:error) { error_caused_by_full_disk }
+
+      it { is_expected.to be true }
+    end
+  end
+
   describe '.download_file' do
     subject(:result) { described_class.download_file(client, url, File.join(dest, 'out.flac'), max_retries: 3) }
 
@@ -1537,6 +1609,17 @@ RSpec.describe BandcampDlRb::Downloader do
       before { stub_request(:get, url).to_return(status: 500) }
 
       it { is_expected.to be_nil }
+    end
+
+    context 'when the disk is full' do
+      before do
+        stub_request(:get, url).to_return(body: 'audio')
+        allow(described_class).to receive(:write_stream).and_raise(Errno::ENOSPC)
+      end
+
+      it 'raises instead of returning nil' do
+        expect { outcome }.to raise_error(Errno::ENOSPC)
+      end
     end
   end
 
