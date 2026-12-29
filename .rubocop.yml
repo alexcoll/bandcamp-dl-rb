@@ -52,7 +52,6 @@ RSpec/NestedGroups:
   Max: 5
 RSpec/DescribeClass:
   Exclude:
-    - 'spec/bandcamp_dl_rb/completions_spec.rb'
     - 'spec/bandcamp_dl_rb/manpage_spec.rb'
 RSpec/MultipleDescribes:
   Exclude:
