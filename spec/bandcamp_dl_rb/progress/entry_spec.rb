@@ -60,30 +60,6 @@ RSpec.describe BandcampDlRb::Progress::Entry do
     end
   end
 
-  describe '#eta' do
-    subject(:eta) { entry.eta(rate) }
-
-    context 'with an unknown total' do
-      subject(:eta) { described_class.new(label: 'Album', total: nil).eta(100.0) }
-
-      it { is_expected.to be_nil }
-    end
-
-    context 'with an unknown rate' do
-      let(:rate) { 0.0 }
-
-      it { is_expected.to be_nil }
-    end
-
-    context 'with bytes left and a known rate' do
-      before { entry.add(200) }
-
-      let(:rate) { 100.0 }
-
-      it { is_expected.to eq(8.0) }
-    end
-  end
-
   describe '#reset' do
     context 'with most of the total transferred' do
       before do

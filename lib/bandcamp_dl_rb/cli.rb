@@ -315,8 +315,8 @@ module BandcampDlRb
 
       download_items(client, items, options)
       write_state_file(items, options)
-      print_summary(stats, items, options)
-      stats[:failed].positive? ? 1 : 0
+      print_summary(@stats, options)
+      @stats[:failed].positive? ? 1 : 0
     end
 
     # rubocop:disable Metrics/AbcSize
@@ -451,7 +451,7 @@ module BandcampDlRb
 
     def download_items(client, items, options)
       @stats = { downloaded: 0, skipped: 0, failed: 0, unavailable: 0 }
-      if (options[:jobs] || 1) > 1
+      if options[:jobs] > 1
         download_items_parallel(client, items, options)
       else
         download_items_serial(client, items, options)
@@ -525,17 +525,13 @@ module BandcampDlRb
       BandcampDlRb.log "\nSync state saved to #{state_file}"
     end
 
-    def print_summary(stats, _items, options)
+    def print_summary(stats, options)
       BandcampDlRb.log "\n--- Summary ---"
       BandcampDlRb.log "  Downloaded:  #{stats[:downloaded]}"
       BandcampDlRb.log "  Skipped:     #{stats[:skipped]}"
       BandcampDlRb.log "  Unavailable: #{stats[:unavailable]}"
       BandcampDlRb.log "  Failed:      #{stats[:failed]}"
       BandcampDlRb.log "  Library:     #{options[:library]}"
-    end
-
-    def stats
-      @stats ||= { downloaded: 0, skipped: 0, failed: 0, unavailable: 0 }
     end
   end
 end

@@ -156,7 +156,7 @@ module BandcampDlRb
       stats = truncate(stats, width)
       return [stats] if width < LABEL_RESERVE
 
-      bar_width = clamp(width - 4, MIN_BAR_WIDTH, width - 4)
+      bar_width = (width - 4).clamp(MIN_BAR_WIDTH, width - 4)
       [stats, "[#{bar_for(entry, bar_width)}]"]
     end
 
@@ -222,10 +222,6 @@ module BandcampDlRb
       [width, MIN_WIDTH].max
     rescue StandardError
       DEFAULT_WIDTH
-    end
-
-    def clamp(value, low, high)
-      value.clamp(low, high)
     end
 
     class Null

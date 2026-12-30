@@ -56,12 +56,6 @@ module BandcampDlRb
         (last[1] - first[1]) / (last[0] - first[0])
       end
 
-      def eta(rate)
-        return nil unless @total && rate.positive?
-
-        (@total - @current) / rate
-      end
-
       private
 
       def monotonic
